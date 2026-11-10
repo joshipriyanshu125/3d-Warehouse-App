@@ -139,7 +139,7 @@ export function LoginPage() {
           </div>
           <p className="mt-2 px-1 text-[8.5px] leading-relaxed text-ink-400">
             Manager: manager@waretrack.demo · Demo1234! &nbsp;|&nbsp; Admin: admin@waretrack.demo ·
-            Admin123!
+            Admin123! &nbsp;|&nbsp; Operator: operator@waretrack.demo · Demo1234!
           </p>
         </div>
 

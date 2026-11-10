@@ -783,7 +783,7 @@ export function PalletStack({
           >
             <boxGeometry args={[0.82, box.h, 0.66]} />
             <meshStandardMaterial color={colors[box.c]} roughness={0.82} flatShading />
-            <Edges color="#00000018" threshold={30} />
+            <Edges color="#b8c4d4" threshold={30} />
           </mesh>
         );
       })}
@@ -826,17 +826,17 @@ function ShippingContainer({
       <mesh castShadow receiveShadow>
         <boxGeometry args={[5.9, 2.55, 2.45]} />
         <meshStandardMaterial color={color} roughness={0.62} metalness={0.24} />
-        <Edges color="#ffffff30" threshold={25} />
+        <Edges color="#e2e8f0" threshold={25} />
       </mesh>
       {Array.from({ length: 11 }, (_, index) => (
         <mesh key={index} position={[-2.55 + index * 0.51, 0, 1.235]}>
           <boxGeometry args={[0.07, 2.25, 0.03]} />
-          <meshStandardMaterial color="#00000018" />
+          <meshStandardMaterial color="#0f172a" transparent opacity={0.09} />
         </mesh>
       ))}
       <mesh position={[2.97, 0, 0]}>
         <boxGeometry args={[0.06, 2.3, 2.28]} />
-        <meshStandardMaterial color="#00000024" />
+        <meshStandardMaterial color="#0f172a" transparent opacity={0.14} />
       </mesh>
       {[-0.8, 0.8].map((x) => (
         <mesh key={x} position={[2.99, 0, x]}>

@@ -121,7 +121,7 @@ export function KpiRow({ overview, className }: KpiRowProps) {
                 stroke={card.stroke}
                 fill={card.fill}
                 height={34}
-                className="mt-0.5 h-[30px] w-[68px] shrink-0 opacity-90 sm:w-[82px]"
+                className="mt-0.5 hidden h-[30px] w-[82px] shrink-0 opacity-90 sm:block"
               />
             </div>
 

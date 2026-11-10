@@ -220,7 +220,7 @@ export function RegisterPage() {
 
           <div className="rounded-xl border border-ink-100 bg-ink-50/60 px-3 py-2.5 text-[10px] leading-relaxed text-ink-500">
             New accounts are created with the <span className="font-semibold text-ink-700">operator</span> role.
-            Managers and admins can be assigned from the user directory.
+            Contact your administrator to have your role upgraded.
           </div>
 
           <Button type="submit" size="lg" className="w-full" disabled={loading}>

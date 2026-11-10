@@ -5,10 +5,11 @@ import { cn } from '@/lib/utils';
 interface LogoProps {
   className?: string;
   markOnly?: boolean;
+  compactOnMobile?: boolean;
   to?: string;
 }
 
-export function Logo({ className, markOnly = false, to = '/' }: LogoProps) {
+export function Logo({ className, markOnly = false, compactOnMobile = false, to = '/' }: LogoProps) {
   const id = useId().replace(/[:]/g, '');
   const content = (
     <>
@@ -28,7 +29,7 @@ export function Logo({ className, markOnly = false, to = '/' }: LogoProps) {
         </svg>
       </span>
       {!markOnly ? (
-        <span className="flex min-w-0 flex-col leading-none">
+        <span className={cn('min-w-0 flex-col leading-none', compactOnMobile ? 'hidden sm:flex' : 'flex')}>
           <span className="text-[17px] font-semibold tracking-[-0.04em] text-ink-900">
             Ware<span className="text-brand-600">Track</span>
           </span>

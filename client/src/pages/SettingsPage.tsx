@@ -596,8 +596,9 @@ export function SettingsPage() {
                 </button>
               </div>
               <p className="mt-2 rounded-lg border border-amber-200/70 bg-amber-50/70 px-2 py-1.5 text-[8.5px] leading-relaxed text-amber-700">
-                Demo mode uses an in-memory database while <span className="font-semibold">MONGO_URI</span>{' '}
-                is blank, so data resets when the API restarts.
+                If <span className="font-semibold">MONGO_URI</span> is blank in development, the API
+                falls back to an in-memory MongoDB and data resets on restart. Set it to your Atlas
+                connection string to persist changes.
               </p>
             </Panel>
           </div>

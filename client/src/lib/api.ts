@@ -49,7 +49,9 @@ async function readBody(response: Response) {
   }
 }
 
-async function refreshSession(): Promise<AuthSession | null> {
+let refreshPromise: Promise<AuthSession | null> | null = null;
+
+async function performRefresh(): Promise<AuthSession | null> {
   try {
     const response = await fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
@@ -65,6 +67,19 @@ async function refreshSession(): Promise<AuthSession | null> {
   }
 }
 
+function refreshSession(): Promise<AuthSession | null> {
+  // Multiple parallel requests can hit an expired access token at once. Share one
+  // refresh call so the rotating refresh cookie is only consumed a single time.
+  if (!refreshPromise) {
+    refreshPromise = performRefresh().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
+const NO_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
+
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body) headers.set('Content-Type', 'application/json');
@@ -76,7 +91,7 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
     credentials: 'include',
   });
 
-  if (response.status === 401 && retry && !path.startsWith('/auth/')) {
+  if (response.status === 401 && retry && !NO_REFRESH_PATHS.some((p) => path.startsWith(p))) {
     const session = await refreshSession();
     if (session) {
       return request<T>(path, init, false);

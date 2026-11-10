@@ -130,6 +130,8 @@ export function App() {
           richColors
           closeButton
           theme="light"
+          offset={76}
+          mobileOffset={{ top: 76 }}
           toastOptions={{
             style: { fontSize: '12px' },
           }}

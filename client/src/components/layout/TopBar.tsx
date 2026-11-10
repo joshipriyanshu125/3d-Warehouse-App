@@ -46,7 +46,7 @@ export function TopBar() {
   return (
     <header className="relative z-40 h-16 shrink-0 border-b border-white/70 bg-white/75 backdrop-blur-2xl">
       <div className="mx-auto flex h-full max-w-[1920px] items-center gap-2 px-3 sm:px-4 lg:px-5">
-        <Logo />
+        <Logo compactOnMobile />
 
         <button
           type="button"

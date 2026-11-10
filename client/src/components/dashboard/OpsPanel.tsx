@@ -186,7 +186,7 @@ export function OpsPanel({ overview, className }: OpsPanelProps) {
                   )}
                 />
                 <span className="tabular text-[8.5px] font-medium text-ink-400">
-                  {forklift.battery}%
+                  {Math.round(forklift.battery)}%
                 </span>
               </span>
               <StatusBadge status={forklift.status} className="shrink-0 px-1.5 text-[8px]" />

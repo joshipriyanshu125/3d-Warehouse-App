@@ -312,7 +312,7 @@ export function InspectorPanel({ overview, className }: InspectorPanelProps) {
               <MiniStat
                 icon={BatteryCharging}
                 label="Battery"
-                value={`${forklift.battery}%`}
+                value={`${Math.round(forklift.battery)}%`}
                 hint={forklift.battery < 30 ? 'Charge soon' : 'Healthy reserve'}
               />
               <MiniStat icon={Gauge} label="Speed" value={`${forklift.speed.toFixed(1)} m/s`} hint={`${forklift.movesToday} moves today`} />
@@ -322,7 +322,7 @@ export function InspectorPanel({ overview, className }: InspectorPanelProps) {
                 <span className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-ink-400">
                   Battery level
                 </span>
-                <span className="tabular text-[9px] font-semibold text-ink-600">{forklift.battery}%</span>
+                <span className="tabular text-[9px] font-semibold text-ink-600">{Math.round(forklift.battery)}%</span>
               </div>
               <Progress
                 value={forklift.battery}

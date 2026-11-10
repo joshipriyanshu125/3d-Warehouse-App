@@ -47,7 +47,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   login: async (email, password) => {
-    set({ status: 'loading', error: null });
+    set({ error: null });
     try {
       const session = await api.auth.login(email, password);
       setAccessToken(session.accessToken);
@@ -61,7 +61,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   register: async (input) => {
-    set({ status: 'loading', error: null });
+    set({ error: null });
     try {
       const session = await api.auth.register(input);
       setAccessToken(session.accessToken);

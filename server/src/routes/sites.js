@@ -183,7 +183,7 @@ router.get(
         name: forklift.name,
         operator: forklift.operator,
         status: forklift.status,
-        battery: forklift.battery,
+        battery: Math.round(forklift.battery),
         speed: forklift.speed,
         movesToday: forklift.movesToday,
         position: forklift.position,
