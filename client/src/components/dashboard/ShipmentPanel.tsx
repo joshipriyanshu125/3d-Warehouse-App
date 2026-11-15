@@ -1,231 +1,181 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useMemo } from 'react';
 import {
-  ArrowUpRight,
-  ChevronLeft,
+  Check,
   ChevronRight,
-  Clock3,
-  Crosshair,
-  MapPin,
-  PackageCheck,
+  ClipboardCheck,
+  Package,
+  PackageOpen,
   Truck,
 } from 'lucide-react';
-import type { Overview } from '@/types';
+import type { Overview, ShipmentStage } from '@/types';
 import { useSceneStore } from '@/stores/scene';
-import { StatusBadge } from '@/components/ui/status-badge';
-import { Progress } from '@/components/ui/progress';
-import { cn, formatCurrency, formatEta, formatNumber } from '@/lib/utils';
+import { cn, formatEta, formatTime } from '@/lib/utils';
 
 interface ShipmentPanelProps {
   overview: Overview;
   className?: string;
 }
 
-const STAGE_TONE: Record<string, { dot: string; text: string; line: string }> = {
-  done: { dot: 'bg-emerald-500', text: 'text-ink-500', line: 'bg-emerald-300' },
-  active: { dot: 'bg-brand-500', text: 'text-brand-700 font-semibold', line: 'bg-brand-200' },
-  upcoming: { dot: 'bg-white border border-ink-300', text: 'text-ink-400', line: 'bg-ink-200' },
-  late: { dot: 'bg-rose-500', text: 'text-rose-600 font-semibold', line: 'bg-rose-200' },
+const STAGE_ICON: Record<string, typeof Truck> = {
+  confirmed: ClipboardCheck,
+  picked: Package,
+  loading: PackageOpen,
+  in_transit: Truck,
+  delivered: Check,
 };
 
-function shortStageLabel(label: string) {
-  return label.replace('Order ', '').replace('In ', '');
-}
+const FALLBACK_STAGES: ShipmentStage[] = [
+  { key: 'confirmed', label: 'Order Confirmed', status: 'done', at: null, eta: null },
+  { key: 'picked', label: 'Picked', status: 'upcoming', at: null, eta: null },
+  { key: 'loading', label: 'Loading', status: 'upcoming', at: null, eta: null },
+  { key: 'in_transit', label: 'In Transit', status: 'upcoming', at: null, eta: null },
+  { key: 'delivered', label: 'Delivered', status: 'upcoming', at: null, eta: null },
+];
 
 export function ShipmentPanel({ overview, className }: ShipmentPanelProps) {
-  const navigate = useNavigate();
   const focusSelection = useSceneStore((state) => state.focusSelection);
-  const [index, setIndex] = useState(0);
 
-  const shipments = useMemo(() => {
-    const active = overview.shipments.filter((shipment) => shipment.status !== 'delivered');
-    return active.length ? active : overview.shipments.slice(0, 3);
-  }, [overview.shipments]);
+  const shipment = useMemo(
+    () => overview.shipments.find((item) => item.status !== 'delivered') ?? overview.shipments[0],
+    [overview.shipments]
+  );
 
-  useEffect(() => {
-    if (index > shipments.length - 1) setIndex(0);
-  }, [index, shipments.length]);
-
-  if (!shipments.length) {
+  if (!shipment) {
     return (
-      <div className={cn('panel flex items-center justify-center rounded-2xl p-6', className)}>
+      <div
+        className={cn(
+          'flex items-center justify-center rounded-2xl bg-white p-6 shadow-[0_18px_40px_-24px_rgba(15,42,80,0.45)] ring-1 ring-white/70',
+          className
+        )}
+      >
         <div className="text-center">
-          <PackageCheck className="mx-auto h-5 w-5 text-ink-300" />
-          <p className="mt-2 text-[11px] font-semibold text-ink-600">No shipments in motion</p>
-          <p className="mt-0.5 text-[9.5px] text-ink-400">New freight will appear here as it is booked.</p>
+          <PackageOpen className="mx-auto h-5 w-5 text-ink-300" />
+          <p className="mt-2 text-[12px] font-semibold text-ink-600">No shipments in motion</p>
+          <p className="mt-0.5 text-[10px] text-ink-400">New freight will appear here as it is booked.</p>
         </div>
       </div>
     );
   }
 
-  const shipment = shipments[Math.min(index, shipments.length - 1)];
-  const activeStages = shipment.stages?.length
-    ? shipment.stages
-    : [
-        { key: 'confirmed', label: 'Order Confirmed', status: 'done' as const, at: null, eta: null },
-        { key: 'picked', label: 'Picked', status: 'upcoming' as const, at: null, eta: null },
-        { key: 'loading', label: 'Loading', status: 'upcoming' as const, at: null, eta: null },
-        { key: 'in_transit', label: 'In Transit', status: 'upcoming' as const, at: null, eta: null },
-        { key: 'delivered', label: 'Delivered', status: 'upcoming' as const, at: null, eta: null },
-      ];
+  const stages = shipment.stages?.length ? shipment.stages : FALLBACK_STAGES;
+  const truck = shipment.truck
+    ? overview.trucks.find((item) => item.id === shipment.truck?.id)
+    : undefined;
+  const etaMinutes = shipment.eta
+    ? Math.max(0, Math.round((new Date(shipment.eta).getTime() - Date.now()) / 60_000))
+    : null;
+  const statusLabel = shipment.status.replace('_', ' ');
+  const statusClass =
+    shipment.status === 'delayed'
+      ? 'text-rose-600'
+      : shipment.status === 'in_transit'
+        ? 'text-sky-600'
+        : 'text-emerald-600';
 
   return (
-    <div className={cn('panel flex flex-col rounded-2xl p-3.5', className)}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-brand-100 bg-brand-50 text-brand-600">
-            <PackageCheck className="h-3.5 w-3.5" />
-          </span>
-          <div>
-            <h2 className="text-[12px] font-semibold tracking-[-0.01em] text-ink-900">
-              Active shipments
-            </h2>
-            <p className="text-[9px] font-medium text-ink-400">
-              {shipments.length} in motion · {formatNumber(overview.summary.activeShipments)} open orders
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => navigate('/shipments')}
-            className="flex h-7 items-center gap-1 rounded-lg border border-ink-200 bg-white px-2 text-[9px] font-semibold text-ink-500 transition-colors hover:border-ink-300 hover:text-ink-800"
-          >
-            All shipments
-            <ArrowUpRight className="h-2.5 w-2.5" />
-          </button>
-        </div>
-      </div>
-
-      <div className="mt-2.5 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[13px] font-semibold tracking-[-0.015em] text-ink-900">
-              {shipment.code}
-            </span>
-            <StatusBadge status={shipment.status} className="h-4 px-1.5 text-[8px]" />
-            <span
-              className={cn(
-                'rounded-full border px-1.5 py-px text-[8px] font-semibold capitalize',
-                shipment.priority === 'critical'
-                  ? 'border-rose-200 bg-rose-50 text-rose-700'
-                  : shipment.priority === 'high'
-                    ? 'border-amber-200 bg-amber-50 text-amber-700'
-                    : 'border-ink-200 bg-ink-50 text-ink-500'
-              )}
-            >
-              {shipment.priority}
+    <div
+      className={cn(
+        'rounded-2xl bg-white p-4 shadow-[0_18px_40px_-24px_rgba(15,42,80,0.45)] ring-1 ring-white/70',
+        className
+      )}
+    >
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-stretch lg:gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#eef4ff] text-brand-600">
+                <Truck className="h-4 w-4" />
+              </span>
+              <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink-900">
+                Shipment Tracking
+              </h2>
+            </div>
+            <span className="truncate text-[10px] font-medium text-ink-400">
+              {truck ? `${truck.code} · ${truck.carrier}` : shipment.carrier}
             </span>
           </div>
-          <p className="mt-0.5 truncate text-[10px] font-medium text-ink-500">{shipment.customer}</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            className="flex h-6 w-6 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-800 disabled:opacity-30"
-            onClick={() => setIndex((value) => (value - 1 + shipments.length) % shipments.length)}
-            disabled={shipments.length < 2}
-            aria-label="Previous shipment"
-          >
-            <ChevronLeft className="h-3.5 w-3.5" />
-          </button>
-          <span className="tabular min-w-7 text-center text-[8.5px] font-semibold text-ink-400">
-            {Math.min(index, shipments.length - 1) + 1}/{shipments.length}
-          </span>
-          <button
-            type="button"
-            className="flex h-6 w-6 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-800 disabled:opacity-30"
-            onClick={() => setIndex((value) => (value + 1) % shipments.length)}
-            disabled={shipments.length < 2}
-            aria-label="Next shipment"
-          >
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
 
-      <div className="mt-2 flex items-center gap-1.5 text-[9px] font-medium text-ink-400">
-        <MapPin className="h-2.5 w-2.5 shrink-0" />
-        <span className="truncate">{shipment.origin}</span>
-        <span className="shrink-0 text-ink-300">→</span>
-        <span className="truncate font-semibold text-ink-600">{shipment.destination}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-1 rounded-full bg-ink-50 px-1.5 py-0.5 text-[8.5px] text-ink-500">
-          <Clock3 className="h-2.5 w-2.5" />
-          {formatEta(
-            shipment.eta
-              ? Math.max(0, Math.round((new Date(shipment.eta).getTime() - Date.now()) / 60_000))
-              : null
-          )}
-        </span>
-      </div>
-
-      <div className="mt-2.5">
-        <div className="flex items-center gap-2">
-          <Progress
-            value={shipment.progress}
-            tone={
-              shipment.status === 'delayed'
-                ? 'rose'
-                : shipment.status === 'delivered'
-                  ? 'emerald'
-                  : 'brand'
-            }
-            className="h-1.5"
-          />
-          <span className="tabular w-7 shrink-0 text-right text-[9px] font-semibold text-ink-500">
-            {shipment.progress}%
-          </span>
-          <span className="shrink-0 text-[8.5px] font-medium text-ink-400">
-            {formatCurrency(shipment.value)}
-          </span>
-        </div>
-
-        <div className="mt-2.5 flex">
-          {activeStages.map((stage, stageIndex) => {
-            const tone = STAGE_TONE[stage.status] ?? STAGE_TONE.upcoming;
-            return (
-              <div key={`${stage.key}-${stageIndex}`} className="relative flex flex-1 flex-col items-center">
-                {stageIndex < activeStages.length - 1 ? (
+          <div className="mt-3.5 flex">
+            {stages.map((stage, index) => {
+              const Icon = STAGE_ICON[stage.key] ?? ClipboardCheck;
+              const done = stage.status === 'done';
+              const active = stage.status === 'active';
+              const late = stage.status === 'late';
+              return (
+                <div key={`${stage.key}-${index}`} className="relative flex flex-1 flex-col items-center">
+                  {index < stages.length - 1 ? (
+                    <span
+                      className={cn(
+                        'absolute left-1/2 top-[13px] h-[2px] w-full',
+                        done ? 'bg-brand-500' : 'bg-ink-100'
+                      )}
+                    />
+                  ) : null}
                   <span
                     className={cn(
-                      'absolute left-1/2 top-[3.5px] h-px w-full',
-                      tone.line
+                      'relative z-10 flex h-[27px] w-[27px] items-center justify-center rounded-full',
+                      done && 'bg-brand-600 text-white',
+                      active && 'border-2 border-brand-500 bg-white text-brand-600 ring-4 ring-brand-100',
+                      late && 'bg-rose-500 text-white',
+                      !done && !active && !late && 'bg-ink-100 text-ink-400'
                     )}
-                  />
-                ) : null}
-                <span
-                  className={cn(
-                    'relative z-10 h-[8px] w-[8px] rounded-full',
-                    tone.dot,
-                    stage.status === 'active' && 'ring-2 ring-brand-100'
-                  )}
-                />
-                <span className={cn('mt-1 whitespace-nowrap text-[7.5px]', tone.text)}>
-                  {shortStageLabel(stage.label)}
-                </span>
-              </div>
-            );
-          })}
+                  >
+                    <Icon className="h-3 w-3" strokeWidth={2.4} />
+                  </span>
+                  <span
+                    className={cn(
+                      'mt-1.5 max-w-full truncate whitespace-nowrap text-[10px] leading-tight',
+                      active
+                        ? 'font-semibold text-brand-700'
+                        : late
+                          ? 'font-semibold text-rose-600'
+                          : done
+                            ? 'font-medium text-ink-700'
+                            : 'font-medium text-ink-400'
+                    )}
+                  >
+                    {stage.label}
+                  </span>
+                  <span className="mt-0.5 text-[9px] text-ink-400">
+                    {stage.at
+                      ? formatTime(stage.at)
+                      : stage.eta
+                        ? `ETA ${formatTime(stage.eta)}`
+                        : '—'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
-      </div>
 
-      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-ink-100/80 pt-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="flex items-center gap-1 rounded-md border border-ink-200/80 bg-ink-50/60 px-1.5 py-0.5 text-[8.5px] font-semibold text-ink-500">
-            <Truck className="h-2.5 w-2.5" />
-            {shipment.truck?.code ?? 'No truck'}
-          </span>
-          <span className="truncate text-[8.5px] font-medium text-ink-400">{shipment.carrier}</span>
-        </div>
         <button
           type="button"
-          onClick={() =>
-            focusSelection({ kind: 'shipment', id: shipment.id })
-          }
-          className="flex shrink-0 items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-[8.5px] font-semibold text-brand-700 transition-colors hover:bg-brand-100"
+          onClick={() => focusSelection({ kind: 'shipment', id: shipment.id })}
+          className="group flex shrink-0 flex-col justify-between gap-2 rounded-xl bg-[#f4f7fc] p-3 text-left transition-colors hover:bg-[#edf2fa] lg:w-[262px]"
         >
-          <Crosshair className="h-2.5 w-2.5" />
-          Locate
+          <span className="flex items-start gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-brand-600 shadow-sm">
+              <Truck className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-semibold text-ink-900">
+                {shipment.code}
+              </span>
+              <span className="block truncate text-[10px] text-ink-500">
+                To: {shipment.destination}
+              </span>
+              <span className={cn('block text-[10px] font-semibold capitalize', statusClass)}>
+                {statusLabel}
+              </span>
+            </span>
+            <ChevronRight className="mt-1 h-3.5 w-3.5 shrink-0 text-ink-400 transition-transform group-hover:translate-x-0.5" />
+          </span>
+          <span className="truncate text-[9.5px] font-medium text-ink-400">
+            {overview.site.code}
+            {truck?.dock ? ` · ${truck.dock.label}` : ''}
+            {etaMinutes != null ? ` · ${formatEta(etaMinutes)} left` : ''}
+          </span>
         </button>
       </div>
     </div>

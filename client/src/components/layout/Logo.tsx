@@ -13,29 +13,29 @@ export function Logo({ className, markOnly = false, compactOnMobile = false, to 
   const id = useId().replace(/[:]/g, '');
   const content = (
     <>
-      <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 shadow-md shadow-brand-600/25">
-        <svg width="22" height="22" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-          <defs>
-            <linearGradient id={`logo-${id}`} x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
-              <stop stopColor="white" />
-              <stop offset="1" stopColor="white" stopOpacity="0.82" />
-            </linearGradient>
-          </defs>
-          <path d="M14 36.5L32 26L50 36.5L32 47L14 36.5Z" fill={`url(#logo-${id})`} />
-          <path d="M14 36.5V43L32 53.5V47L14 36.5Z" fill="white" fillOpacity="0.55" />
-          <path d="M50 36.5V43L32 53.5V47L50 36.5Z" fill="white" fillOpacity="0.75" />
-          <path d="M32 12L46 20V31L32 39L18 31V20L32 12Z" fill={`url(#logo-${id})`} />
-          <path d="M32 18.5L39.5 22.8V27.4L32 31.7L24.5 27.4V22.8L32 18.5Z" fill="#1D4ED8" />
-        </svg>
-      </span>
+      <svg width="34" height="34" viewBox="0 0 64 64" fill="none" aria-hidden="true" className="shrink-0">
+        <defs>
+          <linearGradient id={`cube-top-${id}`} x1="32" y1="8" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#6E9BFF" />
+            <stop offset="1" stopColor="#4C7DF8" />
+          </linearGradient>
+          <linearGradient id={`cube-left-${id}`} x1="12" y1="20" x2="32" y2="56" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#2F63E8" />
+            <stop offset="1" stopColor="#1D4BC4" />
+          </linearGradient>
+          <linearGradient id={`cube-right-${id}`} x1="52" y1="20" x2="32" y2="56" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#3B74F6" />
+            <stop offset="1" stopColor="#2452C9" />
+          </linearGradient>
+        </defs>
+        <path d="M32 7L53 19.5L32 32L11 19.5L32 7Z" fill={`url(#cube-top-${id})`} />
+        <path d="M11 19.5L32 32V57L11 44.5V19.5Z" fill={`url(#cube-left-${id})`} />
+        <path d="M53 19.5L32 32V57L53 44.5V19.5Z" fill={`url(#cube-right-${id})`} />
+        <path d="M32 15.5L43.5 22L32 28.5L20.5 22L32 15.5Z" fill="white" fillOpacity="0.22" />
+      </svg>
       {!markOnly ? (
         <span className={cn('min-w-0 flex-col leading-none', compactOnMobile ? 'hidden sm:flex' : 'flex')}>
-          <span className="text-[17px] font-semibold tracking-[-0.04em] text-ink-900">
-            Ware<span className="text-brand-600">Track</span>
-          </span>
-          <span className="mt-1 text-[9px] font-medium uppercase tracking-[0.18em] text-ink-400">
-            Warehouse ops
-          </span>
+          <span className="text-[20px] font-bold tracking-[-0.045em] text-ink-900">WareTrack</span>
         </span>
       ) : null}
     </>
@@ -45,7 +45,7 @@ export function Logo({ className, markOnly = false, compactOnMobile = false, to 
     <Link
       to={to}
       className={cn(
-        'group inline-flex items-center gap-2.5 rounded-xl outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-500/40',
+        'group inline-flex items-center gap-2 rounded-xl outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-500/40',
         className
       )}
       aria-label="WareTrack home"

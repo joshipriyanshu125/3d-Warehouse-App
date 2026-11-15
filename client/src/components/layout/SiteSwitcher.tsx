@@ -25,8 +25,8 @@ export function SiteSwitcher() {
 
   if (isLoading || !current) {
     return (
-      <div className="flex h-10 items-center gap-2 rounded-xl border border-ink-200 bg-white px-3">
-        <span className="h-6 w-10 animate-pulse rounded-md bg-ink-100" />
+      <div className="flex h-10 items-center gap-2 rounded-xl border border-ink-200 bg-white px-2">
+        <span className="h-7 w-12 animate-pulse rounded-lg bg-ink-100" />
         <span className="hidden h-3 w-24 animate-pulse rounded bg-ink-100 sm:block" />
       </div>
     );
@@ -37,19 +37,19 @@ export function SiteSwitcher() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="group flex h-10 max-w-[260px] items-center gap-2 rounded-xl border border-ink-200 bg-white/90 px-2 pr-2.5 text-left shadow-sm transition-colors hover:border-ink-300 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30"
+          className="group flex h-10 max-w-[270px] items-center gap-2.5 rounded-xl border border-ink-200/80 bg-white px-1.5 pr-2 text-left transition-colors hover:border-ink-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30"
           aria-label="Switch warehouse site"
         >
-          <span className="flex h-6 min-w-10 items-center justify-center rounded-md bg-brand-600 px-1.5 text-[10px] font-bold tracking-wide text-white">
+          <span className="flex h-7 min-w-12 items-center justify-center rounded-lg bg-brand-600 px-2 text-[10px] font-bold tracking-wide text-white">
             {current.code}
           </span>
           <span className="hidden min-w-0 flex-col leading-tight sm:flex">
             <span className="truncate text-[12px] font-semibold text-ink-900">{current.name}</span>
             <span className="truncate text-[9.5px] font-medium text-ink-400">
-              {formatPercent(current.capacityPercent)} full · {current.trucksOnSite ?? 0} on site
+              {formatPercent(current.capacityPercent, 0)} full · {current.dockCount} docks
             </span>
           </span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-400 transition-transform group-data-[state=open]:rotate-180" />
+          <ChevronDown className="ml-1 h-4 w-4 shrink-0 text-ink-400 transition-transform group-data-[state=open]:rotate-180" />
         </button>
       </DropdownMenuTrigger>
 

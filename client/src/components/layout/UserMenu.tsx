@@ -31,15 +31,15 @@ export function UserMenu() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex h-10 items-center gap-2 rounded-xl border border-transparent px-1.5 text-left transition-colors hover:border-ink-200 hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30"
+          className="flex h-10 items-center gap-2.5 rounded-xl px-1 text-left transition-colors hover:bg-ink-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30"
           aria-label="Open account menu"
         >
           <Avatar name={user.name} color={user.avatarColor} size="md" />
-          <span className="hidden min-w-0 flex-col leading-tight lg:flex">
-            <span className="max-w-[120px] truncate text-[12px] font-semibold text-ink-900">{user.name}</span>
-            <span className="max-w-[120px] truncate text-[9.5px] font-medium text-ink-400">{user.title}</span>
+          <span className="hidden min-w-0 flex-col leading-tight xl:flex">
+            <span className="max-w-[130px] truncate text-[12.5px] font-semibold text-ink-900">{user.name}</span>
+            <span className="max-w-[130px] truncate text-[10px] font-medium text-ink-400">{user.title}</span>
           </span>
-          <ChevronDown className="hidden h-3.5 w-3.5 text-ink-400 lg:block" />
+          <ChevronDown className="hidden h-4 w-4 text-ink-400 xl:block" />
         </button>
       </DropdownMenuTrigger>
 

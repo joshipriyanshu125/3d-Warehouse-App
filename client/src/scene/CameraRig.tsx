@@ -28,10 +28,10 @@ export function CameraRig({ overview, layout }: CameraRigProps) {
 
   const homeZoom = useMemo(() => {
     if (size.width < 460) return 9.4;
-    if (size.width < 760) return 13.8;
-    if (size.width < 1080) return 18.4;
-    if (size.width < 1400) return 22;
-    return 25;
+    if (size.width < 760) return 14;
+    if (size.width < 1080) return 19;
+    if (size.width < 1400) return 24;
+    return 27.5;
   }, [size.width]);
 
   const homeTarget = useMemo(

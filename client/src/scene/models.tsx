@@ -162,8 +162,8 @@ export function TruckModel({ truck, position, rotation = 0, selected, onSelect }
       {/* Cab */}
       <mesh position={[0, 1.72, 3.62]} castShadow receiveShadow>
         <boxGeometry args={[2.28, 2.1, 2.45]} />
-        <meshStandardMaterial color="#f8fbfe" roughness={0.4} metalness={0.16} />
-        <Edges color="#b4c4d4" threshold={20} />
+        <meshStandardMaterial color={accent} roughness={0.4} metalness={0.16} />
+        <Edges color="#9fb6d4" threshold={20} />
       </mesh>
       <mesh position={[0, 1.64, 4.87]}>
         <boxGeometry args={[2.02, 1.02, 0.04]} />
@@ -410,23 +410,23 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
         receiveShadow
         castShadow
       >
-        <meshStandardMaterial color="#c4d4e2" roughness={0.85} />
+        <meshStandardMaterial color="#dbe6f3" roughness={0.85} />
       </RoundedBox>
 
-      {/* Shell */}
+      {/* Cobalt shell */}
       <mesh position={[0, height / 2 + 0.2, backZ]} castShadow receiveShadow>
         <boxGeometry args={[width, height, 0.34]} />
-        <meshStandardMaterial color={hovered ? '#ffffff' : '#f5f9fd'} roughness={0.62} metalness={0.04} />
+        <meshStandardMaterial color={hovered ? '#3d78f8' : '#2a5edb'} roughness={0.58} metalness={0.05} />
       </mesh>
       {[-width / 2, width / 2].map((x) => (
         <mesh key={x} position={[x, height / 2 + 0.2, centerZ]} castShadow receiveShadow>
           <boxGeometry args={[0.34, height, depth]} />
-          <meshStandardMaterial color="#eef5fb" roughness={0.62} metalness={0.04} />
+          <meshStandardMaterial color={hovered ? '#3d78f8' : '#2454c9'} roughness={0.58} metalness={0.05} />
         </mesh>
       ))}
       <mesh position={[0, height / 2 + 0.2, frontZ]} castShadow receiveShadow>
         <boxGeometry args={[width, height, 0.3]} />
-        <meshStandardMaterial color={hovered ? '#ffffff' : '#f8fbfe'} roughness={0.6} metalness={0.04} />
+        <meshStandardMaterial color={hovered ? '#3d78f8' : '#2f6bed'} roughness={0.56} metalness={0.05} />
       </mesh>
 
       {/* Cladding seams */}
@@ -436,18 +436,18 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
           position={[-width / 2 + 1.2 + index * 2.4, height / 2 + 0.2, frontZ + 0.16]}
         >
           <boxGeometry args={[0.025, height - 0.3, 0.02]} />
-          <meshStandardMaterial color="#dbe7f1" />
+          <meshStandardMaterial color="#4a7cf0" />
         </mesh>
       ))}
 
-      {/* Header band + kick plate */}
+      {/* White header band + kick plate */}
       <mesh position={[0, height - 0.32, frontZ + 0.17]} castShadow>
         <boxGeometry args={[width + 0.08, 0.28, 0.08]} />
-        <meshStandardMaterial color={accent} roughness={0.45} />
+        <meshStandardMaterial color="#f2f7ff" roughness={0.5} />
       </mesh>
       <mesh position={[0, 0.34, frontZ + 0.17]}>
         <boxGeometry args={[width + 0.08, 0.16, 0.06]} />
-        <meshStandardMaterial color="#c2d2e1" roughness={0.7} />
+        <meshStandardMaterial color="#e6eefb" roughness={0.7} />
       </mesh>
 
       {/* Side windows and doors */}
@@ -462,7 +462,7 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
         </group>
       ))}
 
-      {/* Roof */}
+      {/* Blue roof */}
       <RoundedBox
         args={[width + 2, 0.36, depth + 1.8]}
         radius={0.16}
@@ -471,11 +471,21 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
         castShadow
         receiveShadow
       >
-        <meshStandardMaterial color="#e8f0f7" roughness={0.78} />
+        <meshStandardMaterial color={hovered ? '#3a70ef' : '#2b5fe0'} roughness={0.66} />
       </RoundedBox>
       <mesh position={[0, roofY + 0.19, frontZ + 0.4]}>
         <boxGeometry args={[width + 2.1, 0.05, 0.24]} />
-        <meshStandardMaterial color={accent} roughness={0.5} />
+        <meshStandardMaterial color="#eef4ff" roughness={0.5} />
+      </mesh>
+
+      {/* Painted roof roundel */}
+      <mesh rotation-x={-Math.PI / 2} position={[width * 0.2, roofY + 0.195, centerZ + 0.6]}>
+        <ringGeometry args={[0.92, 1.24, 40]} />
+        <meshBasicMaterial color="#f6f9ff" />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position={[width * 0.2, roofY + 0.195, centerZ + 0.6]}>
+        <circleGeometry args={[0.5, 32]} />
+        <meshBasicMaterial color={accent} />
       </mesh>
 
       {/* Skylights */}
@@ -487,10 +497,10 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
         >
           <boxGeometry args={[width * 0.16, 0.07, 1.05]} />
           <meshStandardMaterial
-            color="#c8e7fa"
-            emissive="#b6dff8"
-            emissiveIntensity={0.4}
-            roughness={0.2}
+            color="#78a6ff"
+            emissive="#5b8dff"
+            emissiveIntensity={0.28}
+            roughness={0.25}
             metalness={0.3}
           />
         </mesh>
@@ -501,11 +511,11 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
         <group key={index} position={[x, roofY + 0.46, centerZ + 1.2]}>
           <mesh castShadow>
             <boxGeometry args={[1.45, 0.55, 1.05]} />
-            <meshStandardMaterial color="#cfdbe7" roughness={0.65} metalness={0.2} />
+            <meshStandardMaterial color="#dbe7ff" roughness={0.65} metalness={0.2} />
           </mesh>
           <mesh position={[0, 0.3, 0]}>
             <cylinderGeometry args={[0.34, 0.34, 0.04, 20]} />
-            <meshStandardMaterial color="#90a4b8" roughness={0.5} metalness={0.4} />
+            <meshStandardMaterial color="#8fa7c9" roughness={0.5} metalness={0.4} />
           </mesh>
         </group>
       ))}
@@ -522,7 +532,7 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
         </mesh>
         <mesh position={[0.02, 3.7, 0]}>
           <boxGeometry args={[3.84, 0.06, 4.64]} />
-          <meshStandardMaterial color={accent} />
+          <meshStandardMaterial color="#eef4ff" />
         </mesh>
         {[-1.1, 0.35, 1.4].map((z) => (
           <mesh key={z} position={[1.72, 2.25, z]}>
@@ -536,21 +546,18 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
         </mesh>
       </group>
 
-      {/* Building sign */}
+      {/* Rooftop site marking */}
       <Html
-        position={[0, roofY + 0.95, frontZ + 0.35]}
+        position={[0, roofY + 0.3, centerZ + 1.4]}
         center
         zIndexRange={[6, 0]}
         style={{ pointerEvents: 'none' }}
       >
-        <div className="pointer-events-none flex select-none items-center gap-2 whitespace-nowrap rounded-xl border border-white/80 bg-white/92 px-3 py-1.5 shadow-panel backdrop-blur-md">
-          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: accent }} />
-          <span className="text-[10px] font-bold tracking-[0.14em] text-ink-700">{site.code}</span>
-          <span className="h-2.5 w-px bg-ink-200" />
-          <span className="text-[10.5px] font-semibold text-ink-800">{site.name}</span>
-          <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-emerald-700">
-            Live yard
-          </span>
+        <div className="pointer-events-none flex select-none items-center gap-2 whitespace-nowrap text-white/95 drop-shadow-[0_1px_1px_rgba(20,50,120,0.35)]">
+          <span className="h-1.5 w-1.5 rounded-full bg-white" />
+          <span className="text-[10px] font-bold tracking-[0.16em]">{site.code}</span>
+          <span className="h-2.5 w-px bg-white/45" />
+          <span className="text-[10px] font-semibold">{site.name}</span>
         </div>
       </Html>
 
@@ -590,11 +597,11 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
       {/* Apron and leveller */}
       <mesh position={[0, 0.05, 1.28]} receiveShadow>
         <boxGeometry args={[3.15, 0.1, 2.7]} />
-        <meshStandardMaterial color="#c4d4e2" roughness={0.9} />
+        <meshStandardMaterial color="#d9e4f3" roughness={0.9} />
       </mesh>
       <mesh position={[0, 0.12, 1.1]} receiveShadow>
         <boxGeometry args={[2.6, 0.07, 1.9]} />
-        <meshStandardMaterial color="#aebfce" roughness={0.7} metalness={0.2} />
+        <meshStandardMaterial color="#c2d1e5" roughness={0.7} metalness={0.2} />
       </mesh>
       {[-1.08, 1.08].map((offset) => (
         <mesh key={offset} position={[offset, 0.36, 1.95]}>
@@ -607,7 +614,7 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
       <mesh position={[0, 1.72, 0.19]}>
         <boxGeometry args={[2.58, 3.18, 0.05]} />
         <meshStandardMaterial
-          color={maintenance ? '#dfe8f1' : open ? '#182c3e' : '#dce7f1'}
+          color={maintenance ? '#e4edf8' : open ? '#14274a' : '#f7fafd'}
           roughness={open ? 0.9 : 0.55}
           metalness={open ? 0.1 : 0.2}
         />
@@ -617,14 +624,14 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
       {open ? (
         <mesh position={[0, 3.02, 0.24]} castShadow>
           <boxGeometry args={[2.56, 0.55, 0.08]} />
-          <meshStandardMaterial color="#d5e1ec" roughness={0.5} metalness={0.25} />
+          <meshStandardMaterial color="#eef4fb" roughness={0.5} metalness={0.25} />
         </mesh>
       ) : (
         <group position={[0, 1.7, 0.24]}>
           {Array.from({ length: 7 }, (_, index) => (
             <mesh key={index} position={[0, -1.38 + index * 0.46, 0]}>
               <boxGeometry args={[2.52, 0.035, 0.025]} />
-              <meshStandardMaterial color={maintenance ? '#c0cddb' : '#c3d1df'} />
+              <meshStandardMaterial color={maintenance ? '#cbd8e8' : '#dbe5f1'} />
             </mesh>
           ))}
         </group>
@@ -646,23 +653,23 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
       {[-1.34, 1.34].map((offset) => (
         <mesh key={offset} position={[offset, 1.75, 0.3]} castShadow>
           <boxGeometry args={[0.1, 3.45, 0.16]} />
-          <meshStandardMaterial color={hovered ? '#94a3b8' : '#8297ab'} roughness={0.55} metalness={0.35} />
+          <meshStandardMaterial color={hovered ? '#f2f7ff' : '#d7e3f5'} roughness={0.55} metalness={0.35} />
         </mesh>
       ))}
       <mesh position={[0, 3.5, 0.3]} castShadow>
         <boxGeometry args={[2.8, 0.14, 0.18]} />
-        <meshStandardMaterial color="#8297ab" roughness={0.55} metalness={0.35} />
+        <meshStandardMaterial color="#d7e3f5" roughness={0.55} metalness={0.35} />
       </mesh>
 
       {/* Canopy */}
       <mesh position={[0, 3.73, 1.02]} castShadow>
         <boxGeometry args={[2.95, 0.12, 1.55]} />
-        <meshStandardMaterial color="#dce7f2" roughness={0.6} metalness={0.15} />
+        <meshStandardMaterial color="#eff5ff" roughness={0.6} metalness={0.15} />
       </mesh>
       {[-1.25, 1.25].map((offset) => (
         <mesh key={offset} position={[offset, 3.26, 1.68]} rotation-x={-0.35} castShadow>
           <boxGeometry args={[0.06, 0.95, 0.06]} />
-          <meshStandardMaterial color="#8297ab" metalness={0.35} />
+          <meshStandardMaterial color="#d7e3f5" metalness={0.35} />
         </mesh>
       ))}
 
@@ -682,7 +689,7 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
       <Beacon color={color} position={[0, 3.92, 0.46]} active={open || maintenance} size={0.085} />
       <mesh position={[0, 3.58, 0.2]}>
         <boxGeometry args={[2.2, 0.08, 0.1]} />
-        <meshStandardMaterial color="#cbd5e1" />
+        <meshStandardMaterial color="#dbe6f4" />
       </mesh>
 
       {maintenance ? (
@@ -857,7 +864,7 @@ export function YardTree({
   scale?: number;
   tone?: number;
 }) {
-  const greens = ['#71bd8e', '#58a97c', '#8ccfa2', '#4d9a71'];
+  const greens = ['#7cc79a', '#63b486', '#96d6ab', '#57a97b'];
   const green = greens[tone % greens.length];
   return (
     <group position={position} scale={scale}>

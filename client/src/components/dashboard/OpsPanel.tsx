@@ -1,275 +1,221 @@
-import { useNavigate } from 'react-router-dom';
-import {
-  Activity,
-  ArrowUpRight,
-  BatteryCharging,
-  Boxes,
-  ChevronRight,
-  DoorOpen,
-  Forklift,
-  PackageCheck,
-  Radio,
-  Truck,
-} from 'lucide-react';
-import type { ActivityItem, Overview, SelectionKind } from '@/types';
+import { useState } from 'react';
+import { ChevronRight, DoorOpen } from 'lucide-react';
+import type { Overview, SelectionKind } from '@/types';
 import { useSceneStore } from '@/stores/scene';
-import { Panel } from '@/components/ui/panel';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { StatusBadge } from '@/components/ui/status-badge';
-import { Progress } from '@/components/ui/progress';
-import { cn, formatRelative } from '@/lib/utils';
+import { capitalize, cn } from '@/lib/utils';
 
 interface OpsPanelProps {
   overview: Overview;
   className?: string;
 }
 
-const ACTIVITY_ICON: Record<ActivityItem['type'], typeof Truck> = {
-  truck: Truck,
-  forklift: Forklift,
-  shipment: PackageCheck,
-  dock: DoorOpen,
-  inventory: Boxes,
-  system: Radio,
+type Tab = 'docks' | 'forklifts' | 'trucks';
+
+const STATUS_TEXT: Record<string, string> = {
+  available: 'text-ink-400',
+  loading: 'text-emerald-600',
+  unloading: 'text-emerald-600',
+  en_route: 'text-sky-600',
+  in_transit: 'text-sky-600',
+  on_site: 'text-violet-600',
+  delayed: 'text-rose-600',
+  maintenance: 'text-rose-600',
+  idle: 'text-ink-400',
+  charging: 'text-violet-600',
+  moving: 'text-sky-600',
+  scheduled: 'text-ink-400',
+  departed: 'text-emerald-600',
 };
 
-const ACTIVITY_TONE: Record<ActivityItem['type'], string> = {
-  truck: 'border-sky-100 bg-sky-50 text-sky-600',
-  forklift: 'border-amber-100 bg-amber-50 text-amber-600',
-  shipment: 'border-brand-100 bg-brand-50 text-brand-600',
-  dock: 'border-violet-100 bg-violet-50 text-violet-600',
-  inventory: 'border-emerald-100 bg-emerald-50 text-emerald-600',
-  system: 'border-ink-200 bg-ink-50 text-ink-500',
+const DOT: Record<string, string> = {
+  available: 'bg-emerald-500',
+  loading: 'bg-emerald-500',
+  unloading: 'bg-emerald-500',
+  en_route: 'bg-sky-500',
+  in_transit: 'bg-sky-500',
+  on_site: 'bg-violet-500',
+  delayed: 'bg-rose-500',
+  maintenance: 'bg-rose-500',
+  idle: 'bg-ink-300',
+  charging: 'bg-violet-500',
+  moving: 'bg-sky-500',
+  scheduled: 'bg-ink-300',
+  departed: 'bg-emerald-500',
 };
+
+function Row({
+  label,
+  sub,
+  dot,
+  text,
+  status,
+  progress,
+  progressTone = 'bg-brand-500',
+  trailing,
+  onClick,
+}: {
+  label: string;
+  sub: string;
+  dot: string;
+  text: string;
+  status?: string;
+  progress?: number;
+  progressTone?: string;
+  trailing?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-ink-50"
+    >
+      <span className="w-10 shrink-0">
+        <span className="block truncate text-[11px] font-semibold leading-tight text-ink-800">{label}</span>
+        <span className="block truncate text-[8.5px] leading-tight text-ink-400">{sub}</span>
+      </span>
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dot)} />
+        <span className="truncate text-[10.5px] font-medium text-ink-600">{text}</span>
+      </span>
+      {status ? (
+        <span className={cn('shrink-0 text-[9.5px] font-semibold capitalize', STATUS_TEXT[status] ?? 'text-ink-400')}>
+          {status.replace('_', ' ')}
+        </span>
+      ) : null}
+      {progress != null ? (
+        <span className="hidden h-1 w-12 shrink-0 overflow-hidden rounded-full bg-ink-100 sm:block">
+          <span className={cn('block h-full rounded-full', progressTone)} style={{ width: `${Math.min(100, progress)}%` }} />
+        </span>
+      ) : null}
+      {trailing ? (
+        <span className="tabular w-8 shrink-0 text-right text-[9px] text-ink-400">{trailing}</span>
+      ) : null}
+      <ChevronRight className="h-3 w-3 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5" />
+    </button>
+  );
+}
 
 export function OpsPanel({ overview, className }: OpsPanelProps) {
-  const navigate = useNavigate();
   const focusSelection = useSceneStore((state) => state.focusSelection);
-
-  function focus(kind: SelectionKind, id: string) {
-    focusSelection({ kind, id });
-  }
+  const [tab, setTab] = useState<Tab>('docks');
 
   const activeTrucks = overview.trucks.filter((truck) =>
     ['on_site', 'loading', 'unloading', 'en_route', 'delayed'].includes(truck.status)
   );
 
+  function focus(kind: SelectionKind, id: string) {
+    focusSelection({ kind, id });
+  }
+
+  const tabs: Array<{ key: Tab; label: string; count: string }> = [
+    {
+      key: 'docks',
+      label: 'Docks',
+      count: `${overview.summary.docksAvailable}/${overview.summary.docksTotal}`,
+    },
+    {
+      key: 'forklifts',
+      label: 'Forklifts',
+      count: `${overview.summary.forkliftsActive}/${overview.summary.forkliftsTotal}`,
+    },
+    { key: 'trucks', label: 'Trucks', count: `${activeTrucks.length}` },
+  ];
+
   return (
-    <Panel className={cn('flex flex-col overflow-hidden rounded-2xl', className)}>
-      <div className="flex items-center gap-2.5 px-3.5 pb-1 pt-3">
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-ink-100 bg-ink-50/80 text-ink-600">
-          <Activity className="h-3.5 w-3.5" />
+    <div
+      className={cn(
+        'rounded-2xl bg-white p-2 shadow-[0_18px_40px_-24px_rgba(15,42,80,0.45)] ring-1 ring-white/70',
+        className
+      )}
+    >
+      <div className="flex items-center gap-1.5 px-1 pt-0.5">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef4ff] text-brand-600">
+          <DoorOpen className="h-3.5 w-3.5" />
         </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[12px] font-semibold tracking-[-0.01em] text-ink-900">Yard operations</h2>
-          <p className="truncate text-[9px] font-medium text-ink-400">
-            {overview.docks.length} docks · {overview.forklifts.length} forklifts ·{' '}
-            {overview.trucks.length} trucks
-          </p>
+        <div className="flex min-w-0 flex-1 items-center gap-0.5">
+          {tabs.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={cn(
+                'rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors',
+                tab === item.key
+                  ? 'bg-white text-ink-900 shadow-sm ring-1 ring-ink-200/80'
+                  : 'text-ink-500 hover:bg-ink-100/70'
+              )}
+            >
+              {item.label}{' '}
+              <span className={cn('tabular font-medium', tab === item.key ? 'text-brand-600' : 'text-ink-400')}>
+                {item.count}
+              </span>
+            </button>
+          ))}
         </div>
-        <span className="flex items-center gap-1 rounded-full border border-emerald-200/70 bg-emerald-50 px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.08em] text-emerald-700">
-          <span className="h-1 w-1 animate-pulse-soft rounded-full bg-emerald-500" />
-          Live
+        <span className="hidden shrink-0 pr-1 text-[8.5px] font-medium text-ink-400 sm:block">
+          {overview.site.name}
         </span>
-        <button
-          type="button"
-          onClick={() => navigate('/sites')}
-          className="flex h-6 w-6 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-800"
-          aria-label="Open sites"
-        >
-          <ArrowUpRight className="h-3 w-3" />
-        </button>
       </div>
 
-      <Tabs defaultValue="docks" className="flex min-h-0 flex-1 flex-col">
-        <TabsList className="mx-3 mt-2 grid h-7 grid-cols-4 bg-ink-100/70 p-0.5">
-          <TabsTrigger value="docks" className="h-6 gap-1 rounded-md px-1 text-[9px]">
-            Docks
-            <span className="tabular rounded bg-white/70 px-1 text-[7.5px] text-ink-400">
-              {overview.docks.length}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger value="forklifts" className="h-6 gap-1 rounded-md px-1 text-[9px]">
-            Forklifts
-            <span className="tabular rounded bg-white/70 px-1 text-[7.5px] text-ink-400">
-              {overview.forklifts.length}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger value="trucks" className="h-6 gap-1 rounded-md px-1 text-[9px]">
-            Trucks
-            <span className="tabular rounded bg-white/70 px-1 text-[7.5px] text-ink-400">
-              {activeTrucks.length}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger value="activity" className="h-6 gap-1 rounded-md px-1 text-[9px]">
-            Activity
-          </TabsTrigger>
-        </TabsList>
+      <div className="mt-1">
+        {tab === 'docks'
+          ? overview.docks.slice(0, 3).map((dock) => (
+              <Row
+                key={dock.id}
+                label={dock.label}
+                sub={overview.site.code}
+                dot={DOT[dock.status] ?? 'bg-ink-300'}
+                text={dock.truck ? `${dock.truck.code} · ${dock.truck.carrier}` : 'No truck assigned'}
+                status={dock.status}
+                progress={dock.truck?.progress}
+                progressTone="bg-emerald-500"
+                trailing={dock.truck ? `${dock.truck.progress}%` : undefined}
+                onClick={() => focus('dock', dock.id)}
+              />
+            ))
+          : null}
 
-        <TabsContent value="docks" className="scrollbar-thin mt-0 h-[168px] overflow-y-auto px-1.5 py-1.5">
-          {overview.docks.map((dock) => (
-            <button
-              key={dock.id}
-              type="button"
-              onClick={() => focus('dock', dock.id)}
-              className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-ink-50"
-            >
-              <span
-                className={cn(
-                  'flex h-6 w-6 shrink-0 items-center justify-center rounded-md border',
-                  dock.status === 'available'
-                    ? 'border-emerald-100 bg-emerald-50 text-emerald-600'
-                    : dock.status === 'maintenance'
-                      ? 'border-rose-100 bg-rose-50 text-rose-600'
-                      : 'border-amber-100 bg-amber-50 text-amber-600'
-                )}
-              >
-                <DoorOpen className="h-3 w-3" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5">
-                  <span className="text-[10.5px] font-semibold text-ink-800">{dock.label}</span>
-                  <span className="text-[8.5px] font-medium text-ink-300">{dock.code}</span>
-                </span>
-                <span className="block truncate text-[8.5px] text-ink-400">
-                  {dock.truck
-                    ? `${dock.truck.code} · ${dock.truck.carrier}`
-                    : dock.status === 'maintenance'
-                      ? 'Out of service'
-                      : 'Ready for next trailer'}
-                </span>
-              </span>
-              {dock.truck ? (
-                <div className="hidden w-16 shrink-0 items-center gap-1 sm:flex">
-                  <Progress value={dock.truck.progress} className="h-1" tone="amber" />
-                  <span className="tabular text-[7.5px] text-ink-400">{dock.truck.progress}%</span>
-                </div>
-              ) : null}
-              <StatusBadge status={dock.status} className="shrink-0 px-1.5 text-[8px]" />
-              <ChevronRight className="h-3 w-3 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5" />
-            </button>
-          ))}
-        </TabsContent>
+        {tab === 'forklifts'
+          ? overview.forklifts.slice(0, 3).map((forklift) => (
+              <Row
+                key={forklift.id}
+                label={forklift.code}
+                sub={overview.site.code}
+                dot={DOT[forklift.status] ?? 'bg-ink-300'}
+                text={forklift.operator}
+                status={forklift.status}
+                progress={forklift.battery}
+                progressTone={
+                  forklift.battery < 30
+                    ? 'bg-rose-500'
+                    : forklift.battery < 50
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                }
+                trailing={`${Math.round(forklift.battery)}%`}
+                onClick={() => focus('forklift', forklift.id)}
+              />
+            ))
+          : null}
 
-        <TabsContent value="forklifts" className="scrollbar-thin mt-0 h-[168px] overflow-y-auto px-1.5 py-1.5">
-          {overview.forklifts.map((forklift) => (
-            <button
-              key={forklift.id}
-              type="button"
-              onClick={() => focus('forklift', forklift.id)}
-              className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-ink-50"
-            >
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-amber-100 bg-amber-50 text-amber-600">
-                <Forklift className="h-3 w-3" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5">
-                  <span className="text-[10.5px] font-semibold text-ink-800">{forklift.code}</span>
-                  <span className="truncate text-[8.5px] font-medium text-ink-300">
-                    {forklift.name}
-                  </span>
-                </span>
-                <span className="block truncate text-[8.5px] text-ink-400">
-                  {forklift.operator}
-                  {forklift.dock ? ` · ${forklift.dock.label}` : ''}
-                </span>
-              </span>
-              <span className="hidden shrink-0 items-center gap-1 sm:flex">
-                <BatteryCharging
-                  className={cn(
-                    'h-3 w-3',
-                    forklift.battery < 30
-                      ? 'text-rose-500'
-                      : forklift.battery < 50
-                        ? 'text-amber-500'
-                        : 'text-emerald-500'
-                  )}
-                />
-                <span className="tabular text-[8.5px] font-medium text-ink-400">
-                  {Math.round(forklift.battery)}%
-                </span>
-              </span>
-              <StatusBadge status={forklift.status} className="shrink-0 px-1.5 text-[8px]" />
-              <ChevronRight className="h-3 w-3 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5" />
-            </button>
-          ))}
-        </TabsContent>
-
-        <TabsContent value="trucks" className="scrollbar-thin mt-0 h-[168px] overflow-y-auto px-1.5 py-1.5">
-          {activeTrucks.map((truck) => (
-            <button
-              key={truck.id}
-              type="button"
-              onClick={() => focus('truck', truck.id)}
-              className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-ink-50"
-            >
-              <span
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border"
-                style={{
-                  borderColor: `${truck.carrierColor}33`,
-                  backgroundColor: `${truck.carrierColor}14`,
-                  color: truck.carrierColor,
-                }}
-              >
-                <Truck className="h-3 w-3" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5">
-                  <span className="text-[10.5px] font-semibold text-ink-800">{truck.code}</span>
-                  <span className="truncate text-[8.5px] font-medium text-ink-300">
-                    {truck.carrier}
-                  </span>
-                </span>
-                <span className="block truncate text-[8.5px] text-ink-400">
-                  {truck.dock ? `${truck.dock.label} · ` : ''}
-                  {truck.destination}
-                </span>
-              </span>
-              <span className="hidden shrink-0 items-center gap-1 sm:flex">
-                <span className="tabular text-[8.5px] font-medium text-ink-400">
-                  {truck.progress}%
-                </span>
-                <Progress value={truck.progress} className="h-1 w-10" tone="brand" />
-              </span>
-              <StatusBadge status={truck.status} className="shrink-0 px-1.5 text-[8px]" />
-              <ChevronRight className="h-3 w-3 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5" />
-            </button>
-          ))}
-        </TabsContent>
-
-        <TabsContent value="activity" className="scrollbar-thin mt-0 h-[168px] overflow-y-auto px-2 py-1.5">
-          {overview.activity.length ? (
-            overview.activity.slice(0, 7).map((item) => {
-              const Icon = ACTIVITY_ICON[item.type] ?? Radio;
-              return (
-                <div key={item.id} className="flex items-start gap-2 rounded-lg px-1 py-1.5">
-                  <span
-                    className={cn(
-                      'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border',
-                      ACTIVITY_TONE[item.type]
-                    )}
-                  >
-                    <Icon className="h-2.5 w-2.5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[9.5px] font-semibold text-ink-700">
-                      {item.title}
-                    </span>
-                    <span className="block truncate text-[8.5px] text-ink-400">{item.message}</span>
-                  </span>
-                  <span className="shrink-0 text-[7.5px] font-medium text-ink-300">
-                    {formatRelative(item.createdAt)}
-                  </span>
-                </div>
-              );
-            })
-          ) : (
-            <div className="flex h-full items-center justify-center text-[9.5px] text-ink-400">
-              No recent activity for this site.
-            </div>
-          )}
-        </TabsContent>
-      </Tabs>
-    </Panel>
+        {tab === 'trucks'
+          ? activeTrucks.slice(0, 3).map((truck) => (
+              <Row
+                key={truck.id}
+                label={capitalize(truck.type)}
+                sub={overview.site.code}
+                dot={DOT[truck.status] ?? 'bg-ink-300'}
+                text={`${truck.code} · ${truck.carrier}`}
+                status={truck.status}
+                progress={truck.status === 'loading' || truck.status === 'unloading' ? truck.progress : undefined}
+                progressTone="bg-emerald-500"
+                trailing={truck.etaMinutes > 0 ? `${truck.etaMinutes} min` : undefined}
+                onClick={() => focus('truck', truck.id)}
+              />
+            ))
+          : null}
+      </div>
+    </div>
   );
 }

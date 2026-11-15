@@ -8,6 +8,7 @@ interface SceneToolbarProps {
   onToggleFocus?: () => void;
   className?: string;
   compact?: boolean;
+  vertical?: boolean;
 }
 
 const buttonClass =
@@ -18,6 +19,7 @@ export function SceneToolbar({
   onToggleFocus,
   className,
   compact = false,
+  vertical = false,
 }: SceneToolbarProps) {
   const labelsVisible = useSceneStore((state) => state.labelsVisible);
   const toggleLabels = useSceneStore((state) => state.toggleLabels);
@@ -26,33 +28,23 @@ export function SceneToolbar({
   return (
     <div
       className={cn(
-        'pointer-events-auto flex items-center gap-0.5 rounded-xl border border-white/80 bg-white/88 p-1 shadow-panel backdrop-blur-xl',
+        'pointer-events-auto flex items-center gap-0.5 rounded-xl bg-white p-1 shadow-[0_12px_30px_-20px_rgba(15,42,80,0.45)] ring-1 ring-white/70',
+        vertical && 'flex-col',
         className
       )}
     >
-      <button type="button" className={buttonClass} onClick={requestReset} title="Reset yard view">
-        <RotateCcw className="h-3.5 w-3.5" />
-        <span className="sr-only">Reset view</span>
-      </button>
-      <button
-        type="button"
-        className={buttonClass}
-        onClick={() => zoomScene(3)}
-        title="Zoom in"
-      >
-        <ZoomIn className="h-3.5 w-3.5" />
+      <button type="button" className={buttonClass} onClick={() => zoomScene(3)} title="Zoom in">
+        <ZoomIn className="h-4 w-4" />
         <span className="sr-only">Zoom in</span>
       </button>
-      <button
-        type="button"
-        className={buttonClass}
-        onClick={() => zoomScene(-3)}
-        title="Zoom out"
-      >
-        <ZoomOut className="h-3.5 w-3.5" />
+      <button type="button" className={buttonClass} onClick={() => zoomScene(-3)} title="Zoom out">
+        <ZoomOut className="h-4 w-4" />
         <span className="sr-only">Zoom out</span>
       </button>
-      <span className="mx-0.5 h-5 w-px bg-ink-200/70" />
+      <button type="button" className={buttonClass} onClick={requestReset} title="Reset yard view">
+        <RotateCcw className="h-4 w-4" />
+        <span className="sr-only">Reset view</span>
+      </button>
       <button
         type="button"
         onClick={toggleLabels}
@@ -63,7 +55,7 @@ export function SceneToolbar({
         title={labelsVisible ? 'Hide yard labels' : 'Show yard labels'}
         aria-pressed={labelsVisible}
       >
-        <Tag className="h-3.5 w-3.5" />
+        <Tag className="h-4 w-4" />
         <span className="sr-only">Toggle labels</span>
       </button>
       {onToggleFocus ? (
@@ -74,11 +66,11 @@ export function SceneToolbar({
           title={focusMode ? 'Show dashboard panels' : 'Expand the yard'}
           aria-pressed={focusMode}
         >
-          {focusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          {focusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           <span className="sr-only">{focusMode ? 'Exit focus mode' : 'Focus mode'}</span>
         </button>
       ) : null}
-      {!compact ? (
+      {!compact && !vertical ? (
         <>
           <span className="mx-0.5 h-5 w-px bg-ink-200/70" />
           <span className="flex items-center gap-1.5 px-1.5">

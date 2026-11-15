@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Html } from '@react-three/drei';
+import { MapPin } from 'lucide-react';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { Overview, Selection } from '@/types';
 import { useSceneStore } from '@/stores/scene';
@@ -126,18 +127,18 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
       className="scene-canvas"
       camera={{
         position: [18, 24, 28],
-        zoom: 24,
+        zoom: 26,
         near: 0.1,
-        far: 220,
+        far: 260,
       }}
       gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
     >
-      <fog attach="fog" args={['#e8f2fb', 54, 110]} />
-      <ambientLight intensity={0.66} />
-      <hemisphereLight args={['#ffffff', '#bcd3e4', 0.72]} />
+      <fog attach="fog" args={['#eef4fd', 85, 190]} />
+      <ambientLight intensity={0.78} />
+      <hemisphereLight args={['#ffffff', '#c7dbef', 0.8]} />
       <directionalLight
         position={[18, 30, 20]}
-        intensity={1.45}
+        intensity={1.5}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -155,6 +156,27 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
       <group onClick={handleGroundClick}>
         <YardBase layout={layout} site={overview.site} />
       </group>
+
+      {labelsVisible ? (
+        <>
+          <Html
+            position={[layout.staging.x - 2.1, 3.35, layout.staging.z - 1.4]}
+            center
+            zIndexRange={[6, 0]}
+            style={{ pointerEvents: 'none' }}
+          >
+            <MapPin className="h-5 w-5 fill-brand-600 text-white drop-shadow-md" />
+          </Html>
+          <Html
+            position={[layout.staging.x + 1.3, 3.1, layout.staging.z + 2.2]}
+            center
+            zIndexRange={[6, 0]}
+            style={{ pointerEvents: 'none' }}
+          >
+            <MapPin className="h-5 w-5 fill-brand-600 text-white drop-shadow-md" />
+          </Html>
+        </>
+      ) : null}
 
       <WarehouseBuilding
         site={overview.site}
@@ -234,26 +256,23 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
           zIndexRange={[9, 0]}
           style={{ pointerEvents: 'none' }}
         >
-          <div className="pointer-events-none flex select-none items-center gap-2 whitespace-nowrap rounded-xl border border-white/80 bg-ink-900/88 px-2.5 py-1.5 shadow-float backdrop-blur-md">
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: label.color }}
-            />
-            <span className="text-[10px] font-semibold text-white">{label.title}</span>
-            <span className="h-2.5 w-px bg-white/20" />
-            <span className="text-[9px] font-medium capitalize text-white/65">{label.subtitle}</span>
+          <div className="pointer-events-none flex select-none items-center gap-1.5 whitespace-nowrap rounded-lg bg-white px-2.5 py-1 shadow-[0_6px_18px_-8px_rgba(15,42,80,0.4)] ring-1 ring-ink-100">
+            <MapPin className="h-3 w-3 fill-brand-600 text-white" />
+            <span className="text-[10px] font-semibold text-brand-700">{label.title}</span>
+            <span className="h-2.5 w-px bg-ink-200" />
+            <span className="text-[9px] font-medium capitalize text-ink-400">{label.subtitle}</span>
           </div>
         </Html>
       ) : null}
 
       <ContactShadows
-        position={[0, 0.07, 2]}
-        opacity={0.28}
-        scale={68}
-        blur={2.6}
+        position={[0, 0.065, 2]}
+        opacity={0.2}
+        scale={72}
+        blur={3}
         far={14}
         resolution={768}
-        color="#52708d"
+        color="#6f88a8"
       />
 
       <CameraRig overview={overview} layout={layout} />
