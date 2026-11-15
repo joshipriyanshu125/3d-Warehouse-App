@@ -1,25 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  CircleAlert,
   Crosshair,
-  Loader2,
   MousePointer2,
-  RefreshCw,
 } from 'lucide-react';
 import type { Overview, Selection } from '@/types';
 import { api } from '@/lib/api';
 import { useSiteStore } from '@/stores/site';
 import { useSceneStore } from '@/stores/scene';
+import { useWarehouseStore } from '@/stores/warehouse';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { WarehouseScene } from '@/scene/WarehouseScene';
 import { KpiRow } from '@/components/dashboard/KpiRow';
+import { FilterBar } from '@/components/dashboard/FilterBar';
 import { ShipmentPanel } from '@/components/dashboard/ShipmentPanel';
 import { OpsPanel } from '@/components/dashboard/OpsPanel';
 import { InspectorPanel } from '@/components/dashboard/InspectorPanel';
 import { SceneToolbar } from '@/components/dashboard/SceneToolbar';
-import { DashboardSkeleton } from '@/components/dashboard/DashboardSkeleton';
-import { Button } from '@/components/ui/button';
 
 function isValidSelection(selection: Selection | null, overview: Overview) {
   if (!selection) return false;
@@ -43,15 +40,16 @@ function isValidSelection(selection: Selection | null, overview: Overview) {
 
 function SceneBackdrop() {
   return (
-    <div className="absolute inset-0 overflow-hidden bg-[radial-gradient(circle_at_55%_0%,#ffffff_0%,#f0f6ff_38%,#e7f0fb_68%,#dfeaf9_100%)]">
-      <div className="pointer-events-none absolute left-[14%] top-[4%] h-64 w-64 rounded-full bg-white/50 blur-3xl" />
-      <div className="pointer-events-none absolute right-[16%] top-[16%] h-72 w-72 rounded-full bg-sky-100/40 blur-3xl" />
+    <div className="absolute inset-0 overflow-hidden bg-[#070b13]">
+      <div className="pointer-events-none absolute left-[15%] top-[5%] h-80 w-80 rounded-full bg-amber-500/[0.04] blur-3xl" />
+      <div className="pointer-events-none absolute right-[15%] top-[15%] h-96 w-96 rounded-full bg-sky-500/[0.03] blur-3xl" />
     </div>
   );
 }
 
 export function DashboardPage() {
   const siteId = useSiteStore((state) => state.siteId);
+  const setSiteId = useSiteStore((state) => state.setSiteId);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const selection = useSceneStore((state) => state.selection);
   const setSelection = useSceneStore((state) => state.setSelection);
@@ -61,9 +59,33 @@ export function DashboardPage() {
   const pendingFocus = useSceneStore((state) => state.pendingFocus);
   const setPendingFocus = useSceneStore((state) => state.setPendingFocus);
 
+  // Warehouse store simulation and data
+  const tickSimulation = useWarehouseStore((state) => state.tickSimulation);
+  const getWarehouseOverview = useWarehouseStore((state) => state.getOverview);
+  const setWarehouseSiteId = useWarehouseStore((state) => state.setSiteId);
+  const currentWarehouseSiteId = useWarehouseStore((state) => state.currentSiteId);
+  useWarehouseStore((state) => state.lastTick);
+
   const [focusMode, setFocusMode] = useState(false);
   const lastSite = useRef<string | null>(siteId);
   const autoSelectedSite = useRef<string | null>(null);
+
+  // Run live simulation every 2 seconds
+  useEffect(() => {
+    const timer = setInterval(() => {
+      tickSimulation();
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [tickSimulation]);
+
+  // Sync siteId between stores
+  useEffect(() => {
+    if (!siteId) {
+      setSiteId(currentWarehouseSiteId);
+    } else if (siteId !== currentWarehouseSiteId) {
+      setWarehouseSiteId(siteId);
+    }
+  }, [siteId, currentWarehouseSiteId, setSiteId, setWarehouseSiteId]);
 
   const query = useQuery({
     queryKey: ['overview', siteId],
@@ -71,9 +93,11 @@ export function DashboardPage() {
     enabled: Boolean(siteId),
     staleTime: 15_000,
     refetchInterval: 120_000,
+    retry: false,
   });
 
-  const overview = query.data;
+  // Use query data if available, otherwise use live warehouse store overview
+  const overview: Overview = query.data ?? getWarehouseOverview();
 
   useEffect(() => {
     if (lastSite.current === siteId) return;
@@ -97,9 +121,9 @@ export function DashboardPage() {
     if (pendingFocus) return;
     autoSelectedSite.current = overview.site.id;
     if (!isValidSelection(selection, overview)) {
-      const firstItem = overview.inventory[0];
-      if (firstItem) {
-        setSelection({ kind: 'inventory', id: firstItem.id });
+      const firstTruck = overview.trucks[0];
+      if (firstTruck) {
+        setSelection({ kind: 'truck', id: firstTruck.id });
       }
     }
   }, [overview, siteId, isDesktop, selection, pendingFocus, setSelection]);
@@ -127,88 +151,53 @@ export function DashboardPage() {
     };
   }, [isDesktop, selection, inspectorOpen, closeInspector]);
 
-  if (!siteId || query.isLoading) {
-    return <DashboardSkeleton />;
-  }
-
-  if (query.isError || !overview) {
-    return (
-      <div className="flex h-[calc(100dvh-4rem)] items-center justify-center bg-[radial-gradient(circle_at_50%_20%,#fbfdff,#e7f2fb)] p-6">
-        <div className="panel w-full max-w-md rounded-3xl p-8 text-center">
-          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-rose-100 bg-rose-50 text-rose-600">
-            <CircleAlert className="h-5 w-5" />
-          </span>
-          <h1 className="mt-4 text-[18px] font-semibold tracking-[-0.03em] text-ink-900">
-            We could not load this yard
-          </h1>
-          <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-500">
-            {query.error instanceof Error
-              ? query.error.message
-              : 'The warehouse overview is unavailable right now. Check the API and try again.'}
-          </p>
-          <Button
-            className="mt-5 w-full"
-            onClick={() => query.refetch()}
-            disabled={query.isFetching}
-          >
-            {query.isFetching ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
-            Reload yard
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
   if (!isDesktop) {
     return (
-      <div className="scrollbar-thin h-[calc(100dvh-4rem)] overflow-y-auto bg-[#edf2fa]">
+      <div className="scrollbar-thin h-[calc(100dvh-4rem)] overflow-y-auto bg-[#070b13] text-zinc-100">
         <div className="mx-auto max-w-3xl space-y-3 px-3 pb-8 pt-3 sm:px-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-[8.5px] font-semibold uppercase tracking-[0.16em] text-brand-600">
-                Operations overview
+              <p className="font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-amber-500">
+                WareTrack Operations
               </p>
-              <h1 className="mt-0.5 text-[20px] font-semibold leading-tight tracking-[-0.035em] text-ink-900">
+              <h1 className="mt-0.5 text-[20px] font-bold leading-tight tracking-tight text-white">
                 {overview.site.name}
               </h1>
-              <p className="mt-0.5 flex items-center gap-1.5 text-[10px] font-medium text-ink-400">
+              <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-zinc-400">
                 {overview.site.code} · {overview.site.city}, {overview.site.region}
-                <span className="h-1 w-1 rounded-full bg-ink-300" />
-                {overview.summary.capacityPercent.toFixed(1)}% full
+                <span className="h-1 w-1 rounded-full bg-amber-500" />
+                {overview.summary.capacityPercent.toFixed(0)}% full
               </p>
             </div>
-            <span className="mt-1 flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-1 text-[8.5px] font-semibold uppercase tracking-[0.08em] text-emerald-700">
+            <span className="mt-1 flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[8.5px] font-bold uppercase tracking-wider text-amber-400">
               <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping-slow rounded-full bg-emerald-400" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-amber-500" />
               </span>
-              Live yard
+              Live 60 FPS
             </span>
           </div>
 
           <KpiRow overview={overview} />
+          <FilterBar />
 
-          <div className="overflow-hidden rounded-2xl bg-white p-1.5 shadow-panel ring-1 ring-white/70">
-            <div className="relative h-[360px] overflow-hidden rounded-xl bg-[#eaf1fb] sm:h-[420px]">
+          <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-[#0b1120] p-1.5 shadow-2xl">
+            <div className="relative h-[360px] overflow-hidden rounded-xl bg-[#090d16] sm:h-[420px]">
               <WarehouseScene overview={overview} />
-              <div className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full bg-white/90 px-2 py-1 text-[8.5px] font-semibold text-ink-500 shadow-sm">
-                <MousePointer2 className="h-2.5 w-2.5 text-brand-500" />
-                Tap an object to inspect
+              <div className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-950/80 px-2.5 py-1 text-[8.5px] font-bold text-amber-400 shadow-md backdrop-blur">
+                <MousePointer2 className="h-2.5 w-2.5 text-amber-400" />
+                Tap any 3D object to inspect
               </div>
               <SceneToolbar compact className="absolute bottom-2.5 left-2.5" />
             </div>
-            <div className="flex items-center justify-between px-2 py-2 text-[8.5px] font-medium text-ink-400">
+            <div className="flex items-center justify-between px-2 py-2 text-[8.5px] font-mono text-zinc-400">
               <span className="flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-brand-500" />
-                Drag to orbit · pinch to zoom
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                Mouse drag to pan · wheel to zoom
               </span>
-              <span className="flex items-center gap-1 text-ink-500">
-                <Crosshair className="h-2.5 w-2.5" />
-                {overview.summary.docksAvailable} bays free
+              <span className="flex items-center gap-1 text-zinc-400">
+                <Crosshair className="h-2.5 w-2.5 text-amber-400" />
+                {overview.summary.docksAvailable} bays available
               </span>
             </div>
           </div>
@@ -219,15 +208,15 @@ export function DashboardPage() {
 
         {selection && inspectorOpen ? (
           <div
-            className="fixed inset-0 z-[60] flex items-end justify-center bg-ink-950/30 backdrop-blur-[2px]"
+            className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 backdrop-blur-sm"
             onClick={closeInspector}
             role="presentation"
           >
             <div
-              className="h-[78dvh] w-full max-w-2xl animate-fade-up overflow-y-auto rounded-t-3xl bg-white shadow-float sm:mb-3 sm:rounded-3xl"
+              className="h-[78dvh] w-full max-w-2xl animate-fade-up overflow-y-auto rounded-t-3xl bg-[#0b1120] border-t border-zinc-800 shadow-2xl sm:mb-3 sm:rounded-3xl"
               onClick={(event) => event.stopPropagation()}
             >
-              <InspectorPanel overview={overview} className="rounded-none shadow-none ring-0 sm:rounded-3xl" />
+              <InspectorPanel overview={overview} className="rounded-none border-0 shadow-none sm:rounded-3xl" />
             </div>
           </div>
         ) : null}
@@ -236,63 +225,64 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="relative h-[calc(100dvh-4rem)] overflow-hidden">
+    <div className="relative h-[calc(100dvh-4rem)] overflow-hidden bg-[#070b13]">
       <SceneBackdrop />
       <div className="absolute inset-0">
         <WarehouseScene overview={overview} />
       </div>
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,transparent_52%,rgba(35,68,100,0.05)_100%)]" />
 
       {focusMode ? (
         <>
-          <div className="pointer-events-none absolute left-3 top-3 z-20">
-            <div className="pointer-events-auto flex items-center gap-2 rounded-xl bg-white/92 px-3 py-2 shadow-panel backdrop-blur-xl">
+          <div className="pointer-events-none absolute left-4 top-4 z-20">
+            <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-zinc-800 bg-[#0b1120]/90 px-3 py-2 shadow-2xl backdrop-blur-xl">
               <span
                 className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: overview.site.accent }}
+                style={{ backgroundColor: overview.site.accent || '#f59e0b' }}
               />
-              <span className="text-[10px] font-bold tracking-[0.08em] text-ink-700">
+              <span className="font-mono text-[10px] font-black tracking-wider text-amber-400">
                 {overview.site.code}
               </span>
-              <span className="text-[10.5px] font-semibold text-ink-900">{overview.site.name}</span>
-              <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-[0.08em] text-brand-600">
-                Focus view
+              <span className="text-[11px] font-bold text-white">{overview.site.name}</span>
+              <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider text-amber-400">
+                Focus Mode
               </span>
             </div>
           </div>
-          <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
+          <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2">
             <SceneToolbar focusMode onToggleFocus={() => setFocusMode(false)} />
           </div>
-          <div className="pointer-events-none absolute bottom-4 right-4 z-20 hidden items-center gap-2 rounded-full bg-ink-900/70 px-3 py-1.5 text-[9px] font-medium text-white/80 backdrop-blur lg:flex">
-            Drag to orbit · scroll to zoom · Esc to exit
+          <div className="pointer-events-none absolute bottom-4 right-4 z-20 hidden items-center gap-2 rounded-full border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 font-mono text-[9px] text-zinc-400 backdrop-blur lg:flex">
+            Drag to pan · wheel to zoom · Esc to exit
           </div>
         </>
       ) : (
         <>
           <div className="pointer-events-none absolute inset-0 z-10 flex flex-col p-4">
+            {/* Top row: KPIs and Live Inspector */}
             <div className="flex items-start gap-3">
-              <div className="pointer-events-auto w-full min-w-0 max-w-[600px] animate-fade-up">
+              <div className="pointer-events-auto w-full min-w-0 max-w-[740px] space-y-2 animate-fade-up">
                 <KpiRow overview={overview} />
+                <FilterBar />
               </div>
 
               <aside className="pointer-events-auto ml-auto flex shrink-0 items-start gap-2">
-                <SceneToolbar vertical onToggleFocus={() => setFocusMode(true)} className="mt-1" />
+                <SceneToolbar vertical onToggleFocus={() => setFocusMode(true)} className="mt-0.5" />
                 {inspectorOpen ? (
-                  <InspectorPanel overview={overview} className="w-[300px] animate-fade-up" />
+                  <InspectorPanel overview={overview} className="w-[320px] animate-fade-up" />
                 ) : (
                   <button
                     type="button"
                     onClick={() => {
                       if (selection) {
                         setSelection(selection);
-                      } else if (overview.inventory[0]) {
-                        setSelection({ kind: 'inventory', id: overview.inventory[0].id });
+                      } else if (overview.trucks[0]) {
+                        setSelection({ kind: 'truck', id: overview.trucks[0].id });
                       }
                     }}
-                    className="flex h-10 items-center gap-2 rounded-xl bg-white px-3 text-left shadow-[0_12px_30px_-20px_rgba(15,42,80,0.45)] ring-1 ring-white/70 transition-shadow hover:shadow-panel"
+                    className="flex h-10 items-center gap-2 rounded-xl border border-zinc-800 bg-[#0b1120]/95 px-3 text-left text-zinc-200 shadow-xl backdrop-blur-xl transition-all hover:border-amber-500/50 hover:text-amber-400"
                   >
-                    <MousePointer2 className="h-4 w-4 text-brand-600" />
-                    <span className="text-[11px] font-semibold text-ink-700">Inspector</span>
+                    <MousePointer2 className="h-4 w-4 text-amber-400" />
+                    <span className="text-[11px] font-bold tracking-wide">Live Inspector</span>
                   </button>
                 )}
               </aside>
@@ -300,11 +290,12 @@ export function DashboardPage() {
 
             <div className="flex-1" />
 
+            {/* Bottom row: Shipment and Operations telemetry */}
             <div className="flex items-end gap-4">
-              <div className="pointer-events-auto w-full min-w-0 flex-1 max-w-[min(860px,59vw)] animate-fade-up">
+              <div className="pointer-events-auto w-full min-w-0 flex-1 max-w-[min(880px,58vw)] animate-fade-up">
                 <ShipmentPanel overview={overview} />
               </div>
-              <div className="pointer-events-auto ml-auto w-[clamp(330px,29vw,420px)] shrink-0 animate-fade-up">
+              <div className="pointer-events-auto ml-auto w-[clamp(340px,30vw,440px)] shrink-0 animate-fade-up">
                 <OpsPanel overview={overview} />
               </div>
             </div>

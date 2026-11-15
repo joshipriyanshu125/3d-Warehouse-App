@@ -12,7 +12,7 @@ interface SceneToolbarProps {
 }
 
 const buttonClass =
-  'flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-ink-100 hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30';
+  'flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/30';
 
 export function SceneToolbar({
   focusMode = false,
@@ -28,7 +28,7 @@ export function SceneToolbar({
   return (
     <div
       className={cn(
-        'pointer-events-auto flex items-center gap-0.5 rounded-xl bg-white p-1 shadow-[0_12px_30px_-20px_rgba(15,42,80,0.45)] ring-1 ring-white/70',
+        'pointer-events-auto flex items-center gap-0.5 rounded-xl border border-zinc-800 bg-[#0b1120]/95 p-1 text-zinc-100 shadow-2xl backdrop-blur-xl',
         vertical && 'flex-col',
         className
       )}
@@ -50,7 +50,7 @@ export function SceneToolbar({
         onClick={toggleLabels}
         className={cn(
           buttonClass,
-          labelsVisible && 'bg-brand-50 text-brand-600 hover:bg-brand-100 hover:text-brand-700'
+          labelsVisible && 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
         )}
         title={labelsVisible ? 'Hide yard labels' : 'Show yard labels'}
         aria-pressed={labelsVisible}
@@ -62,7 +62,7 @@ export function SceneToolbar({
         <button
           type="button"
           onClick={onToggleFocus}
-          className={cn(buttonClass, focusMode && 'bg-brand-50 text-brand-600')}
+          className={cn(buttonClass, focusMode && 'bg-amber-500/20 text-amber-400 border border-amber-500/30')}
           title={focusMode ? 'Show dashboard panels' : 'Expand the yard'}
           aria-pressed={focusMode}
         >
@@ -72,14 +72,14 @@ export function SceneToolbar({
       ) : null}
       {!compact && !vertical ? (
         <>
-          <span className="mx-0.5 h-5 w-px bg-ink-200/70" />
-          <span className="flex items-center gap-1.5 px-1.5">
+          <span className="mx-0.5 h-5 w-px bg-zinc-800" />
+          <span className="flex items-center gap-1.5 px-2">
             <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping-slow rounded-full bg-emerald-400" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-amber-500" />
             </span>
-            <span className="text-[8.5px] font-semibold uppercase tracking-[0.12em] text-ink-400">
-              Live
+            <span className="font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-amber-400">
+              60 FPS
             </span>
           </span>
         </>

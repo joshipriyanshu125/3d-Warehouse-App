@@ -12,34 +12,34 @@ interface OpsPanelProps {
 type Tab = 'docks' | 'forklifts' | 'trucks';
 
 const STATUS_TEXT: Record<string, string> = {
-  available: 'text-ink-400',
-  loading: 'text-emerald-600',
-  unloading: 'text-emerald-600',
-  en_route: 'text-sky-600',
-  in_transit: 'text-sky-600',
-  on_site: 'text-violet-600',
-  delayed: 'text-rose-600',
-  maintenance: 'text-rose-600',
-  idle: 'text-ink-400',
-  charging: 'text-violet-600',
-  moving: 'text-sky-600',
-  scheduled: 'text-ink-400',
-  departed: 'text-emerald-600',
+  available: 'text-zinc-400',
+  loading: 'text-amber-400',
+  unloading: 'text-amber-400',
+  en_route: 'text-sky-400',
+  in_transit: 'text-sky-400',
+  on_site: 'text-violet-400',
+  delayed: 'text-rose-400',
+  maintenance: 'text-rose-400',
+  idle: 'text-zinc-500',
+  charging: 'text-emerald-400',
+  moving: 'text-sky-400',
+  scheduled: 'text-zinc-500',
+  departed: 'text-emerald-400',
 };
 
 const DOT: Record<string, string> = {
   available: 'bg-emerald-500',
-  loading: 'bg-emerald-500',
-  unloading: 'bg-emerald-500',
-  en_route: 'bg-sky-500',
-  in_transit: 'bg-sky-500',
-  on_site: 'bg-violet-500',
+  loading: 'bg-amber-400',
+  unloading: 'bg-amber-400',
+  en_route: 'bg-sky-400',
+  in_transit: 'bg-sky-400',
+  on_site: 'bg-violet-400',
   delayed: 'bg-rose-500',
   maintenance: 'bg-rose-500',
-  idle: 'bg-ink-300',
-  charging: 'bg-violet-500',
-  moving: 'bg-sky-500',
-  scheduled: 'bg-ink-300',
+  idle: 'bg-zinc-600',
+  charging: 'bg-emerald-400',
+  moving: 'bg-sky-400',
+  scheduled: 'bg-zinc-600',
   departed: 'bg-emerald-500',
 };
 
@@ -50,7 +50,7 @@ function Row({
   text,
   status,
   progress,
-  progressTone = 'bg-brand-500',
+  progressTone = 'bg-amber-500',
   trailing,
   onClick,
 }: {
@@ -68,30 +68,25 @@ function Row({
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-ink-50"
+      className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-zinc-900/80"
     >
-      <span className="w-10 shrink-0">
-        <span className="block truncate text-[11px] font-semibold leading-tight text-ink-800">{label}</span>
-        <span className="block truncate text-[8.5px] leading-tight text-ink-400">{sub}</span>
+      <span className="w-12 shrink-0">
+        <span className="block truncate font-mono text-[11px] font-bold leading-tight text-zinc-100">{label}</span>
+        <span className="block truncate text-[8.5px] font-medium leading-tight text-zinc-500">{sub}</span>
       </span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dot)} />
-        <span className="truncate text-[10.5px] font-medium text-ink-600">{text}</span>
+        <span className="truncate text-[10.5px] font-medium text-zinc-300">{text}</span>
       </span>
-      {status ? (
-        <span className={cn('shrink-0 text-[9.5px] font-semibold capitalize', STATUS_TEXT[status] ?? 'text-ink-400')}>
-          {status.replace('_', ' ')}
-        </span>
-      ) : null}
-      {progress != null ? (
-        <span className="hidden h-1 w-12 shrink-0 overflow-hidden rounded-full bg-ink-100 sm:block">
-          <span className={cn('block h-full rounded-full', progressTone)} style={{ width: `${Math.min(100, progress)}%` }} />
+      {typeof progress === 'number' ? (
+        <span className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-zinc-800">
+          <span className={cn('block h-full rounded-full', progressTone)} style={{ width: `${progress}%` }} />
         </span>
       ) : null}
       {trailing ? (
-        <span className="tabular w-8 shrink-0 text-right text-[9px] text-ink-400">{trailing}</span>
+        <span className="font-mono tabular w-8 shrink-0 text-right text-[9px] text-zinc-500">{trailing}</span>
       ) : null}
-      <ChevronRight className="h-3 w-3 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5" />
+      <ChevronRight className="h-3 w-3 shrink-0 text-zinc-600 transition-transform group-hover:translate-x-0.5 group-hover:text-amber-400" />
     </button>
   );
 }
@@ -125,96 +120,89 @@ export function OpsPanel({ overview, className }: OpsPanelProps) {
   return (
     <div
       className={cn(
-        'rounded-2xl bg-white p-2 shadow-[0_18px_40px_-24px_rgba(15,42,80,0.45)] ring-1 ring-white/70',
+        'rounded-2xl border border-zinc-800 bg-[#0b1120]/95 p-2 text-zinc-100 shadow-2xl backdrop-blur-xl',
         className
       )}
     >
       <div className="flex items-center gap-1.5 px-1 pt-0.5">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef4ff] text-brand-600">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400">
           <DoorOpen className="h-3.5 w-3.5" />
         </span>
-        <div className="flex min-w-0 flex-1 items-center gap-0.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
           {tabs.map((item) => (
             <button
               key={item.key}
               type="button"
               onClick={() => setTab(item.key)}
               className={cn(
-                'rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors',
+                'flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition-all',
                 tab === item.key
-                  ? 'bg-white text-ink-900 shadow-sm ring-1 ring-ink-200/80'
-                  : 'text-ink-500 hover:bg-ink-100/70'
+                  ? 'bg-amber-500 text-zinc-950 shadow-sm'
+                  : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
               )}
             >
-              {item.label}{' '}
-              <span className={cn('tabular font-medium', tab === item.key ? 'text-brand-600' : 'text-ink-400')}>
+              <span>{item.label}</span>
+              <span className={cn('font-mono text-[9px]', tab === item.key ? 'text-zinc-950 font-black' : 'text-zinc-400')}>
                 {item.count}
               </span>
             </button>
           ))}
         </div>
-        <span className="hidden shrink-0 pr-1 text-[8.5px] font-medium text-ink-400 sm:block">
-          {overview.site.name}
-        </span>
       </div>
 
-      <div className="mt-1">
-        {tab === 'docks'
-          ? overview.docks.slice(0, 3).map((dock) => (
+      <div className="mt-2 space-y-0.5 border-t border-zinc-800/80 pt-1.5 max-h-[170px] overflow-y-auto scrollbar-thin">
+        {tab === 'docks' &&
+          overview.docks.map((dock) => {
+            const dot = DOT[dock.status] || 'bg-zinc-600';
+            const text = dock.truck
+              ? `${dock.truck.code} · ${capitalize(dock.status)}`
+              : capitalize(dock.status);
+            return (
               <Row
                 key={dock.id}
-                label={dock.label}
-                sub={overview.site.code}
-                dot={DOT[dock.status] ?? 'bg-ink-300'}
-                text={dock.truck ? `${dock.truck.code} · ${dock.truck.carrier}` : 'No truck assigned'}
-                status={dock.status}
+                label={dock.code}
+                sub={dock.label}
+                dot={dot}
+                text={text}
                 progress={dock.truck?.progress}
-                progressTone="bg-emerald-500"
-                trailing={dock.truck ? `${dock.truck.progress}%` : undefined}
                 onClick={() => focus('dock', dock.id)}
               />
-            ))
-          : null}
+            );
+          })}
 
-        {tab === 'forklifts'
-          ? overview.forklifts.slice(0, 3).map((forklift) => (
+        {tab === 'forklifts' &&
+          overview.forklifts.map((forklift) => {
+            const dot = DOT[forklift.status] || 'bg-zinc-600';
+            const text = `${forklift.operator} · ${capitalize(forklift.status)}`;
+            return (
               <Row
                 key={forklift.id}
                 label={forklift.code}
-                sub={overview.site.code}
-                dot={DOT[forklift.status] ?? 'bg-ink-300'}
-                text={forklift.operator}
-                status={forklift.status}
-                progress={forklift.battery}
-                progressTone={
-                  forklift.battery < 30
-                    ? 'bg-rose-500'
-                    : forklift.battery < 50
-                      ? 'bg-amber-500'
-                      : 'bg-emerald-500'
-                }
-                trailing={`${Math.round(forklift.battery)}%`}
+                sub={`${Math.round(forklift.battery)}% batt`}
+                dot={dot}
+                text={text}
+                trailing={`${forklift.movesToday}m`}
                 onClick={() => focus('forklift', forklift.id)}
               />
-            ))
-          : null}
+            );
+          })}
 
-        {tab === 'trucks'
-          ? activeTrucks.slice(0, 3).map((truck) => (
+        {tab === 'trucks' &&
+          activeTrucks.map((truck) => {
+            const dot = DOT[truck.status] || 'bg-zinc-600';
+            const text = `${truck.carrier} · ${capitalize(truck.status.replace('_', ' '))}`;
+            return (
               <Row
                 key={truck.id}
-                label={capitalize(truck.type)}
-                sub={overview.site.code}
-                dot={DOT[truck.status] ?? 'bg-ink-300'}
-                text={`${truck.code} · ${truck.carrier}`}
-                status={truck.status}
-                progress={truck.status === 'loading' || truck.status === 'unloading' ? truck.progress : undefined}
-                progressTone="bg-emerald-500"
-                trailing={truck.etaMinutes > 0 ? `${truck.etaMinutes} min` : undefined}
+                label={truck.code}
+                sub={truck.dock ? truck.dock.code : 'Yard'}
+                dot={dot}
+                text={text}
+                progress={truck.progress}
                 onClick={() => focus('truck', truck.id)}
               />
-            ))
-          : null}
+            );
+          })}
       </div>
     </div>
   );

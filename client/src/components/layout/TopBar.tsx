@@ -42,29 +42,29 @@ export function TopBar() {
   const logout = useAuthStore((state) => state.logout);
 
   return (
-    <header className="relative z-40 h-16 shrink-0 border-b border-ink-100 bg-white">
+    <header className="relative z-40 h-16 shrink-0 border-b border-zinc-800 bg-[#090e1a]/95 text-zinc-100 backdrop-blur-xl">
       <div className="mx-auto flex h-full max-w-[1920px] items-center gap-2 px-4 sm:px-5 lg:px-6">
         <Logo compactOnMobile />
 
         <button
           type="button"
           onClick={() => setCommandOpen(true)}
-          className="group ml-4 hidden h-10 w-[300px] items-center gap-2.5 rounded-xl border border-ink-200/80 bg-white px-3.5 text-left transition-colors hover:border-ink-300 md:flex xl:w-[420px]"
+          className="group ml-4 hidden h-10 w-[300px] items-center gap-2.5 rounded-xl border border-zinc-800 bg-[#0f172a] px-3.5 text-left transition-colors hover:border-amber-500/50 md:flex xl:w-[420px]"
         >
-          <Search className="h-4 w-4 shrink-0 text-ink-400" />
-          <span className="flex-1 truncate text-[12px] text-ink-400">
+          <Search className="h-4 w-4 shrink-0 text-zinc-500 group-hover:text-amber-400" />
+          <span className="flex-1 truncate text-[12px] text-zinc-400">
             Search sites, trucks, forklifts, pallets, shipments…
           </span>
-          <kbd className="hidden rounded-md border border-ink-200 bg-ink-50 px-1.5 py-0.5 text-[10px] font-semibold text-ink-400 lg:block">
+          <kbd className="hidden rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-400 lg:block">
             /
           </kbd>
         </button>
 
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
             onClick={() => setCommandOpen(true)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-ink-200 bg-white text-ink-500 transition-colors hover:text-ink-800 md:hidden"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-800 bg-[#0f172a] text-zinc-400 transition-colors hover:text-white md:hidden"
             aria-label="Search"
           >
             <Search className="h-4 w-4" />
@@ -72,14 +72,14 @@ export function TopBar() {
 
           <SiteSwitcher />
 
-          <div className="hidden items-center gap-2 rounded-full bg-emerald-50 px-3 py-2 xl:flex">
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping-slow rounded-full bg-emerald-400" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          <div className="hidden items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 xl:flex">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500" />
             </span>
-            <span className="text-[11px] font-semibold text-emerald-600">Live</span>
-            <span className="tabular text-[11px] font-medium text-emerald-600/80">
-              {format(now, 'HH:mm')}
+            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">Live Yard</span>
+            <span className="font-mono text-[11px] font-bold text-amber-300">
+              {format(now, 'HH:mm:ss')}
             </span>
           </div>
 
@@ -90,37 +90,52 @@ export function TopBar() {
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-ink-200 bg-white text-ink-500 transition-colors hover:text-ink-800"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-800 bg-[#0f172a] text-zinc-400 transition-colors hover:text-white"
                 aria-label="Open navigation menu"
               >
                 <Menu className="h-4 w-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-[230px]">
-              <DropdownMenuLabel>Navigation</DropdownMenuLabel>
-              {NAV.map((item) => (
-                <DropdownMenuItem key={item.to} onSelect={() => navigate(item.to)}>
-                  <item.icon className="h-3.5 w-3.5" />
-                  {item.label}
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => navigate('/settings')}>
-                <Settings className="h-3.5 w-3.5" />
-                Settings
-              </DropdownMenuItem>
+            <DropdownMenuContent align="end" className="w-[230px] border border-zinc-800 bg-[#0b1120] text-zinc-100">
+              <DropdownMenuLabel className="font-mono text-[10px] uppercase tracking-wider text-amber-500">
+                Navigation
+              </DropdownMenuLabel>
+              {NAV.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <DropdownMenuItem
+                    key={item.to}
+                    onSelect={() => navigate(item.to)}
+                    className="flex items-center gap-2.5 py-2 cursor-pointer hover:bg-zinc-900"
+                  >
+                    <Icon className="h-4 w-4 text-amber-500" />
+                    <span className="text-[13px] font-medium">{item.label}</span>
+                  </DropdownMenuItem>
+                );
+              })}
+              <DropdownMenuSeparator className="bg-zinc-800" />
               <DropdownMenuItem
-                className="text-rose-600 data-[highlighted]:bg-rose-50"
-                onSelect={async () => {
-                  await logout();
-                  navigate('/login');
-                  toast.success('Signed out');
-                }}
+                onSelect={() => navigate('/settings')}
+                className="flex items-center gap-2.5 py-2 cursor-pointer hover:bg-zinc-900"
               >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign out
-                {user ? <span className="ml-auto text-[9px] text-ink-300">{user.role}</span> : null}
+                <Settings className="h-4 w-4 text-zinc-400" />
+                <span className="text-[13px] font-medium">Settings</span>
               </DropdownMenuItem>
+              {user ? (
+                <>
+                  <DropdownMenuSeparator className="bg-zinc-800" />
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      logout();
+                      toast.success('Signed out');
+                    }}
+                    className="flex items-center gap-2.5 py-2 text-rose-400 cursor-pointer hover:bg-zinc-900"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span className="text-[13px] font-medium">Sign out</span>
+                  </DropdownMenuItem>
+                </>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

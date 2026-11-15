@@ -16,6 +16,10 @@ interface CameraRigProps {
 
 const HOME_DIRECTION = new THREE.Vector3(0.72, 1.02, 1.24).normalize();
 const FOCUS_DIRECTION = new THREE.Vector3(0.7, 1, 1.2).normalize();
+const MAX_PAN_X = 38;
+const MIN_PAN_X = -38;
+const MAX_PAN_Z = 34;
+const MIN_PAN_Z = -30;
 
 export function CameraRig({ overview, layout }: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
@@ -111,10 +115,21 @@ export function CameraRig({ overview, layout }: CameraRigProps) {
     return () => controls.removeEventListener('start', cancelTravel);
   }, []);
 
+  useEffect(() => {
+    // When site changes, smoothly move the camera to home view of that warehouse
+    applyHome();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overview.site.id]);
+
   useFrame((_, delta) => {
-    if (!travelling.current) return;
     const controls = controlsRef.current;
     if (!controls) return;
+
+    // Enforce map boundary limits so the user cannot leave the map
+    controls.target.x = THREE.MathUtils.clamp(controls.target.x, MIN_PAN_X, MAX_PAN_X);
+    controls.target.z = THREE.MathUtils.clamp(controls.target.z, MIN_PAN_Z, MAX_PAN_Z);
+
+    if (!travelling.current) return;
 
     const positionEase = 1 - Math.exp(-delta * 4.2);
     const targetEase = 1 - Math.exp(-delta * 5.2);
@@ -136,11 +151,13 @@ export function CameraRig({ overview, layout }: CameraRigProps) {
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enablePan={false}
+      enablePan={true}
+      panSpeed={0.8}
+      screenSpacePanning={false}
       enableDamping
       dampingFactor={0.08}
       rotateSpeed={0.42}
-      zoomSpeed={0.68}
+      zoomSpeed={0.8}
       minZoom={6.5}
       maxZoom={70}
       minPolarAngle={0.55}

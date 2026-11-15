@@ -7,7 +7,7 @@ import type { Overview, Selection } from '@/types';
 import { useSceneStore } from '@/stores/scene';
 import { getYardLayout, selectionPosition, forkliftTransform, truckTransform } from './layout';
 import { YardBase } from './Yard';
-import { DockBay, ForkliftModel, TruckModel, WarehouseBuilding } from './models';
+import { DockBay, ForkliftModel, ShelvingRack, TruckModel, WarehouseBuilding } from './models';
 import { CameraRig } from './CameraRig';
 import { SelectionRing } from './SelectionRing';
 
@@ -133,12 +133,12 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
       }}
       gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
     >
-      <fog attach="fog" args={['#eef4fd', 85, 190]} />
-      <ambientLight intensity={0.78} />
-      <hemisphereLight args={['#ffffff', '#c7dbef', 0.8]} />
+      <fog attach="fog" args={['#0a0e17', 75, 185]} />
+      <ambientLight intensity={0.65} color="#e2e8f0" />
+      <hemisphereLight args={['#ffffff', '#1e293b', 0.6]} />
       <directionalLight
         position={[18, 30, 20]}
-        intensity={1.5}
+        intensity={1.7}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -150,7 +150,7 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
         shadow-camera-far={90}
         shadow-bias={-0.0004}
       />
-      <directionalLight position={[-22, 16, -14]} intensity={0.26} color="#dceeff" />
+      <directionalLight position={[-22, 16, -14]} intensity={0.4} color="#f59e0b" />
 
       {/* Ground plate and click-catcher */}
       <group onClick={handleGroundClick}>
@@ -242,12 +242,22 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
         );
       })}
 
-      {selection?.kind === 'inventory' ? (
-        <SelectionRing
-          position={[layout.staging.x, 0.08, layout.staging.z + 0.4]}
-          radius={3.9}
-        />
-      ) : null}
+      {/* Shelving racks positioned from inventory data */}
+      {overview.inventory.slice(0, 18).map((item, index) => {
+        const rackX = [-13.5, -8.1, -2.7, 2.7, 8.1, 13.5];
+        const rack = index % rackX.length;
+        const posX = rackX[rack];
+        const posZ = layout.backZ + 2.2;
+        return (
+          <ShelvingRack
+            key={item.id}
+            item={item}
+            position={[posX, 0, posZ]}
+            selected={selection?.kind === 'inventory' && selection.id === item.id}
+            onSelect={() => setSelection({ kind: 'inventory', id: item.id })}
+          />
+        );
+      })}
 
       {label && labelPosition ? (
         <Html
@@ -256,23 +266,23 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
           zIndexRange={[9, 0]}
           style={{ pointerEvents: 'none' }}
         >
-          <div className="pointer-events-none flex select-none items-center gap-1.5 whitespace-nowrap rounded-lg bg-white px-2.5 py-1 shadow-[0_6px_18px_-8px_rgba(15,42,80,0.4)] ring-1 ring-ink-100">
-            <MapPin className="h-3 w-3 fill-brand-600 text-white" />
-            <span className="text-[10px] font-semibold text-brand-700">{label.title}</span>
-            <span className="h-2.5 w-px bg-ink-200" />
-            <span className="text-[9px] font-medium capitalize text-ink-400">{label.subtitle}</span>
+          <div className="pointer-events-none flex select-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-500/40 bg-ink-950/90 px-2.5 py-1 text-white shadow-[0_6px_18px_-8px_rgba(0,0,0,0.8)] backdrop-blur">
+            <MapPin className="h-3 w-3 fill-amber-500 text-ink-950" />
+            <span className="text-[10px] font-semibold text-amber-400">{label.title}</span>
+            <span className="h-2.5 w-px bg-ink-700" />
+            <span className="text-[9px] font-medium capitalize text-ink-300">{label.subtitle}</span>
           </div>
         </Html>
       ) : null}
 
       <ContactShadows
-        position={[0, 0.065, 2]}
-        opacity={0.2}
+        position={[0, 0.055, 2]}
+        opacity={0.4}
         scale={72}
-        blur={3}
+        blur={2.4}
         far={14}
-        resolution={768}
-        color="#6f88a8"
+        resolution={1024}
+        color="#000000"
       />
 
       <CameraRig overview={overview} layout={layout} />

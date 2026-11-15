@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useMemo } from 'react';
 import {
   Boxes,
+  Clock,
   Crosshair,
   DoorOpen,
   Forklift,
@@ -11,95 +12,70 @@ import {
 } from 'lucide-react';
 import type { Overview, SelectionKind } from '@/types';
 import { useSceneStore } from '@/stores/scene';
-import {
-  cn,
-  formatCurrency,
-  formatDateTime,
-  formatEta,
-  formatNumber,
-  formatPercent,
-  capitalize,
-} from '@/lib/utils';
+import { useWarehouseStore } from '@/stores/warehouse';
+import { cn } from '@/lib/utils';
 
 interface InspectorPanelProps {
-  overview: Overview;
+  overview?: Overview;
   className?: string;
 }
 
 const KIND_META: Record<
   SelectionKind,
-  { label: string; icon: typeof Warehouse; className: string }
+  { label: string; icon: typeof Warehouse; accentClass: string }
 > = {
-  warehouse: { label: 'Site', icon: Warehouse, className: 'bg-brand-50 text-brand-600' },
-  dock: { label: 'Dock', icon: DoorOpen, className: 'bg-violet-50 text-violet-600' },
-  truck: { label: 'Truck', icon: Truck, className: 'bg-sky-50 text-sky-600' },
-  forklift: { label: 'Forklift', icon: Forklift, className: 'bg-amber-50 text-amber-500' },
-  shipment: { label: 'Shipment', icon: PackageCheck, className: 'bg-brand-50 text-brand-600' },
-  inventory: { label: 'Pallet', icon: Boxes, className: 'bg-amber-50 text-amber-500' },
+  warehouse: { label: 'Warehouse Site', icon: Warehouse, accentClass: 'text-amber-400 bg-amber-500/10 border-amber-500/30' },
+  dock: { label: 'Dock Bay', icon: DoorOpen, accentClass: 'text-sky-400 bg-sky-500/10 border-sky-500/30' },
+  truck: { label: 'Fleet Truck', icon: Truck, accentClass: 'text-amber-400 bg-amber-500/10 border-amber-500/30' },
+  forklift: { label: 'Industrial Forklift', icon: Forklift, accentClass: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30' },
+  shipment: { label: 'Active Shipment', icon: PackageCheck, accentClass: 'text-amber-400 bg-amber-500/10 border-amber-500/30' },
+  inventory: { label: 'Inventory Pallet', icon: Boxes, accentClass: 'text-amber-400 bg-amber-500/10 border-amber-500/30' },
 };
 
-const GREEN = new Set(['available', 'delivered', 'on_site', 'active', 'staged', 'idle']);
-const BLUE = new Set(['en_route', 'in_transit', 'picking', 'moving', 'picked']);
-const RED = new Set(['delayed', 'maintenance', 'critical']);
-
-function statusTone(status: string) {
-  if (GREEN.has(status)) return 'bg-emerald-50 text-emerald-600';
-  if (BLUE.has(status)) return 'bg-sky-50 text-sky-600';
-  if (RED.has(status)) return 'bg-rose-50 text-rose-600';
-  return 'bg-ink-100 text-ink-500';
+function formatTimeOnly(isoString: string) {
+  try {
+    const d = new Date(isoString);
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch {
+    return isoString;
+  }
 }
 
-interface Row {
-  label: string;
-  value: ReactNode;
-}
-
-export function InspectorPanel({ overview, className }: InspectorPanelProps) {
+export function InspectorPanel({ className }: InspectorPanelProps) {
   const selection = useSceneStore((state) => state.selection);
   const closeInspector = useSceneStore((state) => state.closeInspector);
   const focusSelection = useSceneStore((state) => state.focusSelection);
 
-  const forklift =
-    selection?.kind === 'forklift'
-      ? overview.forklifts.find((item) => item.id === selection.id)
-      : undefined;
-  const truck =
-    selection?.kind === 'truck'
-      ? overview.trucks.find((item) => item.id === selection.id)
-      : undefined;
-  const dock =
-    selection?.kind === 'dock'
-      ? overview.docks.find((item) => item.id === selection.id)
-      : undefined;
-  const shipment =
-    selection?.kind === 'shipment'
-      ? overview.shipments.find((item) => item.id === selection.id)
-      : undefined;
-  const inventory =
-    selection?.kind === 'inventory'
-      ? overview.inventory.find((item) => item.id === selection.id)
-      : undefined;
-  const site = overview.site;
+  // Subscribe to live simulation tick in Zustand
+  useWarehouseStore((state) => state.lastTick);
+  const getItemLiveStatus = useWarehouseStore((state) => state.getItemLiveStatus);
 
-  if (!selection) {
+  const liveStatus = useMemo(() => {
+    if (!selection) return null;
+    return getItemLiveStatus(selection.kind, selection.id);
+  }, [selection, getItemLiveStatus]);
+
+  if (!selection || !liveStatus) {
     return (
       <div
         className={cn(
-          'rounded-2xl bg-white p-4 shadow-[0_18px_40px_-24px_rgba(15,42,80,0.45)] ring-1 ring-white/70',
+          'rounded-2xl border border-zinc-800 bg-[#0f172a]/95 p-4 shadow-2xl backdrop-blur-xl',
           className
         )}
       >
         <div className="flex items-start gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink-50 text-ink-400">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/80 text-amber-500">
             <Crosshair className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-brand-600">Inspector</p>
-            <h2 className="mt-0.5 text-[16px] font-semibold tracking-[-0.02em] text-ink-900">
-              Nothing selected
+            <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-amber-500">
+              Live Inspector
+            </p>
+            <h2 className="mt-0.5 text-[15px] font-semibold tracking-[-0.02em] text-zinc-100">
+              Select an object
             </h2>
-            <p className="mt-1 text-[11px] leading-relaxed text-ink-400">
-              Click a pallet, truck, forklift, dock, or the warehouse to inspect it.
+            <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+              Click any truck, forklift, bay, pallet, or building to inspect live telemetry.
             </p>
           </div>
         </div>
@@ -107,140 +83,54 @@ export function InspectorPanel({ overview, className }: InspectorPanelProps) {
     );
   }
 
-  const meta = KIND_META[selection.kind];
+  const meta = KIND_META[selection.kind] || KIND_META.truck;
   const Icon = meta.icon;
-
-  let kicker = meta.label.toUpperCase();
-  let title = site.name;
-  let subtitle = `${site.code} · ${site.city}, ${site.region}`;
-  let status: string = site.status;
-  let statusLabel = capitalize(site.status);
-  let location = `${site.code} · ${site.city}`;
-  let rows: Row[] = [
-    { label: 'Capacity', value: formatPercent(site.capacityPercent) },
-    { label: 'Pallets', value: `${formatNumber(overview.summary.stockPallets)} / ${formatNumber(overview.summary.capacityPallets)}` },
-    { label: 'Docks free', value: `${overview.summary.docksAvailable} / ${overview.summary.docksTotal}` },
-    { label: 'Forklifts', value: `${overview.summary.forkliftsActive} / ${overview.summary.forkliftsTotal}` },
-    { label: 'Active shipments', value: formatNumber(overview.summary.activeShipments) },
-    { label: 'Low stock SKUs', value: formatNumber(overview.summary.lowStockCount) },
-  ];
-
-  if (inventory) {
-    kicker = `PALLET · ${inventory.category.toUpperCase()}`;
-    title = inventory.name;
-    subtitle = `${inventory.sku} · ${inventory.pallets} pallets`;
-    status = inventory.lowStock ? 'critical' : 'staged';
-    statusLabel = inventory.lowStock ? 'Low stock' : 'Staged';
-    location = `${site.code} · ${inventory.location}`;
-    rows = [
-      { label: 'Quantity', value: `${formatNumber(inventory.quantity)} units` },
-      { label: 'Gross units', value: `${formatNumber(inventory.pallets * inventory.unitsPerPallet)} units` },
-      { label: 'Location', value: inventory.location },
-      { label: 'Fill rate', value: formatPercent(inventory.fillPercent, 0) },
-      { label: 'Reorder point', value: `${formatNumber(inventory.reorderPoint)} units` },
-      { label: 'Last counted', value: formatDateTime(inventory.lastCountedAt) },
-    ];
-  } else if (truck) {
-    kicker = `TRUCK · ${truck.type.toUpperCase()}`;
-    title = truck.code;
-    subtitle = `${truck.carrier} · ${truck.plate}`;
-    status = truck.status;
-    statusLabel = capitalize(truck.status.replace('_', ' '));
-    location = truck.dock ? `${truck.dock.label} · ${truck.dock.code}` : 'In yard';
-    rows = [
-      { label: 'Driver', value: truck.driver },
-      { label: 'Carrier', value: truck.carrier },
-      { label: 'Trailer', value: truck.trailer },
-      { label: 'Dock', value: truck.dock?.label ?? 'Unassigned' },
-      { label: 'Shipment', value: truck.shipment?.code ?? 'Unassigned' },
-      { label: 'ETA', value: formatEta(truck.etaMinutes) },
-    ];
-  } else if (forklift) {
-    kicker = `FORKLIFT · ${forklift.status.toUpperCase()}`;
-    title = forklift.code;
-    subtitle = `${forklift.name} · ${forklift.operator}`;
-    status = forklift.status;
-    statusLabel = capitalize(forklift.status);
-    location = forklift.dock ? `${forklift.dock.label} · ${forklift.dock.code}` : 'Yard fleet';
-    rows = [
-      { label: 'Operator', value: forklift.operator },
-      { label: 'Battery', value: `${Math.round(forklift.battery)}%` },
-      { label: 'Speed', value: `${forklift.speed.toFixed(1)} m/s` },
-      { label: 'Moves today', value: formatNumber(forklift.movesToday) },
-      { label: 'Dock', value: forklift.dock?.label ?? 'Unassigned' },
-      { label: 'Truck', value: forklift.assignedTruck?.code ?? 'None' },
-    ];
-  } else if (dock) {
-    kicker = `DOCK · ${dock.code}`;
-    title = dock.label;
-    subtitle = dock.truck ? `${dock.truck.code} · ${dock.truck.carrier}` : 'Ready for next trailer';
-    status = dock.status;
-    statusLabel = capitalize(dock.status);
-    location = `${site.code} · ${dock.truck ? dock.truck.code : 'Vacant bay'}`;
-    rows = [
-      { label: 'Status', value: capitalize(dock.status) },
-      { label: 'Assigned truck', value: dock.truck?.code ?? 'None' },
-      { label: 'Carrier', value: dock.truck?.carrier ?? '—' },
-      { label: 'Shipment', value: dock.shipment?.code ?? '—' },
-      { label: 'Site', value: site.name },
-    ];
-  } else if (shipment) {
-    kicker = `SHIPMENT · ${shipment.priority.toUpperCase()}`;
-    title = shipment.code;
-    subtitle = `${shipment.customer} · ${shipment.carrier}`;
-    status = shipment.status;
-    statusLabel = capitalize(shipment.status.replace('_', ' '));
-    location = `${shipment.origin} → ${shipment.destination}`;
-    rows = [
-      { label: 'Customer', value: shipment.customer },
-      { label: 'Truck', value: shipment.truck?.code ?? 'Not assigned' },
-      { label: 'Carrier', value: shipment.carrier },
-      {
-        label: 'ETA',
-        value: formatEta(
-          shipment.eta
-            ? Math.max(0, Math.round((new Date(shipment.eta).getTime() - Date.now()) / 60_000))
-            : null
-        ),
-      },
-      { label: 'Value', value: formatCurrency(shipment.value) },
-      { label: 'Lines', value: `${shipment.lines.length} SKU${shipment.lines.length === 1 ? '' : 's'}` },
-    ];
-  }
 
   return (
     <div
       className={cn(
-        'rounded-2xl bg-white p-4 shadow-[0_18px_40px_-24px_rgba(15,42,80,0.45)] ring-1 ring-white/70',
+        'rounded-2xl border border-amber-500/20 bg-[#0b1120]/95 p-4 text-zinc-100 shadow-[0_20px_50px_rgba(0,0,0,0.7)] backdrop-blur-2xl',
         className
       )}
     >
+      {/* Top Header */}
       <div className="flex items-start gap-3">
-        <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', meta.className)}>
-          <Icon className="h-[18px] w-[18px]" strokeWidth={1.9} />
+        <span
+          className={cn(
+            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border',
+            meta.accentClass
+          )}
+        >
+          <Icon className="h-5 w-5" strokeWidth={2} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[9px] font-bold uppercase tracking-[0.12em] text-brand-600">
-            {kicker}
-          </p>
-          <h2 className="mt-0.5 truncate text-[17px] font-semibold leading-tight tracking-[-0.025em] text-ink-900">
-            {title}
+          <div className="flex items-center gap-2">
+            <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-amber-500">
+              {meta.label}
+            </span>
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-amber-500" />
+            </span>
+          </div>
+          <h2 className="mt-0.5 truncate text-[16px] font-bold tracking-tight text-white">
+            {liveStatus.name}
           </h2>
-          <p className="mt-0.5 truncate text-[11px] text-ink-400">{subtitle}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => focusSelection(selection)}
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-ink-200 bg-white text-ink-500 transition-colors hover:bg-ink-50 hover:text-ink-800"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/80 text-zinc-400 transition-colors hover:border-amber-500/50 hover:text-amber-400"
             aria-label="Locate in yard"
+            title="Locate object in yard"
           >
             <Crosshair className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={closeInspector}
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-ink-200 bg-white text-ink-500 transition-colors hover:bg-ink-50 hover:text-ink-800"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/80 text-zinc-400 transition-colors hover:border-zinc-700 hover:text-white"
             aria-label="Close inspector"
           >
             <X className="h-3.5 w-3.5" />
@@ -248,31 +138,54 @@ export function InspectorPanel({ overview, className }: InspectorPanelProps) {
         </div>
       </div>
 
-      <div className="mt-3 flex items-center gap-2 border-t border-ink-100 pt-2.5">
-        <span
-          className={cn(
-            'shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold',
-            statusTone(status)
-          )}
-        >
-          {statusLabel}
-        </span>
-        <span className="min-w-0 truncate text-[11px] font-medium text-ink-600">{location}</span>
-      </div>
-
-      <div className="mt-0.5">
-        {rows.map((row) => (
-          <div
-            key={row.label}
-            className="flex items-center justify-between gap-3 border-b border-ink-100/80 py-[7px] last:border-0"
-          >
-            <span className="shrink-0 text-[11px] text-ink-500">{row.label}</span>
-            <span className="min-w-0 truncate text-right text-[11px] font-semibold text-ink-800">
-              {row.value}
+      {/* Primary Status Banner (Name, State, Current Shipment, Last Update) */}
+      <div className="mt-3.5 grid grid-cols-2 gap-2 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-2.5">
+        <div>
+          <span className="text-[9px] font-semibold uppercase tracking-[0.1em] text-zinc-400">
+            Live State
+          </span>
+          <div className="mt-0.5 flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]" />
+            <span className="text-[12px] font-bold tracking-wide text-amber-400">
+              {liveStatus.state}
             </span>
           </div>
-        ))}
+        </div>
+
+        <div>
+          <span className="text-[9px] font-semibold uppercase tracking-[0.1em] text-zinc-400">
+            Last Update
+          </span>
+          <div className="mt-0.5 flex items-center gap-1 text-[11px] font-mono text-zinc-300">
+            <Clock className="h-3 w-3 text-zinc-400" />
+            <span>{formatTimeOnly(liveStatus.lastUpdate)}</span>
+          </div>
+        </div>
+
+        <div className="col-span-2 border-t border-zinc-800/60 pt-2">
+          <span className="text-[9px] font-semibold uppercase tracking-[0.1em] text-zinc-400">
+            Current Shipment
+          </span>
+          <p className="mt-0.5 truncate text-[11.5px] font-medium text-zinc-200">
+            {liveStatus.currentShipment || 'No shipment assigned'}
+          </p>
+        </div>
       </div>
+
+      {/* Telemetry Detail Rows */}
+      {liveStatus.details ? (
+        <div className="mt-3 space-y-1.5 border-t border-zinc-800/80 pt-2.5">
+          {Object.entries(liveStatus.details).map(([key, val]) => (
+            <div
+              key={key}
+              className="flex items-center justify-between text-[11px] py-0.5"
+            >
+              <span className="text-zinc-400">{key}</span>
+              <span className="font-semibold text-zinc-200 font-mono">{String(val)}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

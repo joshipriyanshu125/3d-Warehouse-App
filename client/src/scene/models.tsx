@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { Edges, Html, RoundedBox, useCursor } from '@react-three/drei';
+import { Edges, Html, Outlines, RoundedBox, useCursor } from '@react-three/drei';
 import * as THREE from 'three';
-import type { Dock, DockStatus, Forklift, Site, Truck } from '@/types';
+import type { Dock, DockStatus, Forklift, InventoryItem, Site, Truck } from '@/types';
 import type { YardLayout } from './layout';
 import { SelectionRing } from './SelectionRing';
 
@@ -109,7 +109,9 @@ export function TruckModel({ truck, position, rotation = 0, selected, onSelect }
           color={hovered ? '#ffffff' : '#f6f9fc'}
           roughness={0.48}
           metalness={0.12}
-        />
+        >
+          {selected ? <Outlines thickness={0.06} color="#f59e0b" screenspace={false} /> : null}
+        </meshStandardMaterial>
         <Edges color="#b4c4d4" threshold={20} />
       </mesh>
 
@@ -285,7 +287,9 @@ export function ForkliftModel({
           color={hovered ? '#ffd875' : '#f3b73e'}
           roughness={0.48}
           metalness={0.1}
-        />
+        >
+          {selected ? <Outlines thickness={0.06} color="#f59e0b" screenspace={false} /> : null}
+        </meshStandardMaterial>
         <Edges color="#b98518" threshold={25} />
       </mesh>
       <mesh position={[0, 0.72, 0.98]} castShadow>
@@ -617,7 +621,9 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
           color={maintenance ? '#e4edf8' : open ? '#14274a' : '#f7fafd'}
           roughness={open ? 0.9 : 0.55}
           metalness={open ? 0.1 : 0.2}
-        />
+        >
+          {selected ? <Outlines thickness={0.06} color="#f59e0b" screenspace={false} /> : null}
+        </meshStandardMaterial>
       </mesh>
 
       {/* Roll-up door */}
@@ -1025,6 +1031,87 @@ export function LampPost({ position }: { position: [number, number, number] }) {
       <mesh position={[0, 0.05, 0]}>
         <cylinderGeometry args={[0.16, 0.2, 0.12, 10]} />
         <meshStandardMaterial color="#64748b" />
+      </mesh>
+    </group>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                Shelving Rack                               */
+/* -------------------------------------------------------------------------- */
+
+export interface ShelvingRackProps {
+  item: InventoryItem;
+  position: [number, number, number];
+  selected: boolean;
+  onSelect: () => void;
+}
+
+export function ShelvingRack({ item, position, selected, onSelect }: ShelvingRackProps) {
+  const { hovered, handlers } = useInteractive(onSelect);
+  const isLow = item.lowStock;
+
+  return (
+    <group position={position} {...handlers}>
+      {selected ? <SelectionRing position={[0, 0.04, 0]} radius={1.3} color="#f59e0b" /> : null}
+
+      {/* Upright steel posts */}
+      {[-0.85, 0.85].map((x) =>
+        [-0.42, 0.42].map((z) => (
+          <mesh key={`${x}-${z}`} position={[x, 1.25, z]} castShadow>
+            <boxGeometry args={[0.07, 2.5, 0.07]} />
+            <meshStandardMaterial color="#334155" roughness={0.6} metalness={0.35}>
+              {selected ? <Outlines thickness={0.04} color="#f59e0b" screenspace={false} /> : null}
+            </meshStandardMaterial>
+          </mesh>
+        ))
+      )}
+
+      {/* Horizontal steel load beams */}
+      {[0.08, 1.3, 2.45].map((y) => (
+        <group key={y} position={[0, y, 0]}>
+          <mesh position={[0, 0, -0.42]} castShadow>
+            <boxGeometry args={[1.76, 0.07, 0.04]} />
+            <meshStandardMaterial color="#d97706" roughness={0.5} metalness={0.3} />
+          </mesh>
+          <mesh position={[0, 0, 0.42]} castShadow>
+            <boxGeometry args={[1.76, 0.07, 0.04]} />
+            <meshStandardMaterial color="#d97706" roughness={0.5} metalness={0.3} />
+          </mesh>
+          <mesh position={[0, 0.02, 0]}>
+            <boxGeometry args={[1.7, 0.02, 0.82]} />
+            <meshStandardMaterial color="#475569" roughness={0.7} metalness={0.4} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Wooden pallet */}
+      <mesh position={[0, 0.16, 0]} castShadow receiveShadow>
+        <boxGeometry args={[1.3, 0.09, 0.76]} />
+        <meshStandardMaterial color="#a17548" roughness={0.9} />
+      </mesh>
+
+      {/* Stacked inventory boxes */}
+      <mesh position={[-0.28, 0.45, -0.1]} castShadow receiveShadow>
+        <boxGeometry args={[0.56, 0.46, 0.44]} />
+        <meshStandardMaterial
+          color={isLow ? '#ef4444' : hovered ? '#fbbf24' : '#f59e0b'}
+          roughness={0.65}
+        >
+          {selected ? <Outlines thickness={0.05} color="#fbbf24" screenspace={false} /> : null}
+        </meshStandardMaterial>
+        <Edges color="#78350f" threshold={20} />
+      </mesh>
+
+      <mesh position={[0.3, 0.41, 0.08]} castShadow receiveShadow>
+        <boxGeometry args={[0.5, 0.38, 0.42]} />
+        <meshStandardMaterial
+          color={isLow ? '#f87171' : hovered ? '#fef08a' : '#d97706'}
+          roughness={0.7}
+        >
+          {selected ? <Outlines thickness={0.05} color="#fbbf24" screenspace={false} /> : null}
+        </meshStandardMaterial>
+        <Edges color="#78350f" threshold={20} />
       </mesh>
     </group>
   );

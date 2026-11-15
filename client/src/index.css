@@ -4,11 +4,11 @@
 
 @layer base {
   :root {
-    color-scheme: light;
+    color-scheme: dark;
   }
 
   * {
-    @apply border-ink-200/80;
+    @apply border-zinc-800;
   }
 
   html,
@@ -23,7 +23,7 @@
   }
 
   body {
-    @apply bg-[#edf4fd] font-sans text-ink-900 antialiased;
+    @apply bg-[#070b13] font-sans text-zinc-100 antialiased;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
