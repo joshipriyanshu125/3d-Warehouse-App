@@ -1,3 +1,4 @@
+
 import type { Forklift, Truck } from './types';
 
 export const trucks: Truck[] = [
