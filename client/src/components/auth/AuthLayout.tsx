@@ -87,7 +87,7 @@ export function AuthLayout({ children, mode }: AuthLayoutProps) {
                 </p>
                 <p className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-white">Live</p>
                 <p className="mt-1 flex items-center gap-1 text-[9.5px] font-medium text-sky-200">
-                  <ShieldCheck className="h-3 w-3" /> 3 sites connected
+                  <ShieldCheck className="h-3 w-3" /> 5 sites connected
                 </p>
               </div>
             </div>

@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import {
   Boxes,
@@ -18,6 +18,7 @@ import { UserMenu } from './UserMenu';
 import { useClock } from '@/hooks/useClock';
 import { useUiStore } from '@/stores/ui';
 import { useAuthStore } from '@/stores/auth';
+import { cn } from '@/lib/utils';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,7 +29,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 const NAV = [
-  { to: '/', label: 'Operations', icon: LayoutDashboard, end: true },
+  { to: '/', label: 'Operations', icon: LayoutDashboard },
   { to: '/inventory', label: 'Inventory', icon: Boxes },
   { to: '/shipments', label: 'Shipments', icon: PackageCheck },
   { to: '/sites', label: 'Sites', icon: Warehouse },
@@ -38,24 +39,25 @@ export function TopBar() {
   const now = useClock();
   const setCommandOpen = useUiStore((state) => state.setCommandOpen);
   const navigate = useNavigate();
+  const location = useLocation();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
 
   return (
-    <header className="relative z-40 h-16 shrink-0 border-b border-zinc-800 bg-[#090e1a]/95 text-zinc-100 backdrop-blur-xl">
-      <div className="mx-auto flex h-full max-w-[1920px] items-center gap-2 px-4 sm:px-5 lg:px-6">
+    <header className="relative z-40 h-16 shrink-0 border-b border-white/80 bg-white/80 text-ink-900 backdrop-blur-2xl">
+      <div className="mx-auto flex h-full max-w-[1920px] items-center gap-2 px-3 sm:px-4 lg:px-5">
         <Logo compactOnMobile />
 
         <button
           type="button"
           onClick={() => setCommandOpen(true)}
-          className="group ml-4 hidden h-10 w-[300px] items-center gap-2.5 rounded-xl border border-zinc-800 bg-[#0f172a] px-3.5 text-left transition-colors hover:border-amber-500/50 md:flex xl:w-[420px]"
+          className="group ml-3 hidden h-10 w-[260px] items-center gap-2.5 rounded-xl border border-ink-200/80 bg-white/90 px-3.5 text-left shadow-sm transition-colors hover:border-brand-300 hover:bg-white md:flex lg:w-[340px] xl:w-[440px]"
         >
-          <Search className="h-4 w-4 shrink-0 text-zinc-500 group-hover:text-amber-400" />
-          <span className="flex-1 truncate text-[12px] text-zinc-400">
+          <Search className="h-4 w-4 shrink-0 text-ink-400 transition-colors group-hover:text-brand-600" />
+          <span className="flex-1 truncate text-[12px] text-ink-400">
             Search sites, trucks, forklifts, pallets, shipments…
           </span>
-          <kbd className="hidden rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-400 lg:block">
+          <kbd className="hidden rounded-md border border-ink-200 bg-ink-50 px-1.5 py-0.5 text-[10px] font-semibold text-ink-400 lg:block">
             /
           </kbd>
         </button>
@@ -64,7 +66,7 @@ export function TopBar() {
           <button
             type="button"
             onClick={() => setCommandOpen(true)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-800 bg-[#0f172a] text-zinc-400 transition-colors hover:text-white md:hidden"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-ink-200 bg-white/90 text-ink-500 shadow-sm transition-colors hover:text-ink-900 md:hidden"
             aria-label="Search"
           >
             <Search className="h-4 w-4" />
@@ -72,14 +74,14 @@ export function TopBar() {
 
           <SiteSwitcher />
 
-          <div className="hidden items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 xl:flex">
+          <div className="hidden items-center gap-2 rounded-full border border-emerald-200/80 bg-emerald-50/90 px-3 py-1.5 lg:flex">
             <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500" />
+              <span className="absolute inline-flex h-full w-full animate-ping-slow rounded-full bg-emerald-400" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
             </span>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">Live Yard</span>
-            <span className="font-mono text-[11px] font-bold text-amber-300">
-              {format(now, 'HH:mm:ss')}
+            <span className="text-[11px] font-semibold text-emerald-700">Live</span>
+            <span className="tabular text-[11px] font-semibold text-emerald-600/85">
+              {format(now, 'HH:mm')}
             </span>
           </div>
 
@@ -90,46 +92,52 @@ export function TopBar() {
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-800 bg-[#0f172a] text-zinc-400 transition-colors hover:text-white"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-ink-200/80 bg-white/90 text-ink-600 shadow-sm transition-colors hover:border-ink-300 hover:bg-white hover:text-ink-900"
                 aria-label="Open navigation menu"
               >
                 <Menu className="h-4 w-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-[230px] border border-zinc-800 bg-[#0b1120] text-zinc-100">
-              <DropdownMenuLabel className="font-mono text-[10px] uppercase tracking-wider text-amber-500">
-                Navigation
-              </DropdownMenuLabel>
+            <DropdownMenuContent align="end" className="w-[230px]">
+              <DropdownMenuLabel>Navigation</DropdownMenuLabel>
               {NAV.map((item) => {
                 const Icon = item.icon;
+                const active = location.pathname === item.to;
                 return (
                   <DropdownMenuItem
                     key={item.to}
                     onSelect={() => navigate(item.to)}
-                    className="flex items-center gap-2.5 py-2 cursor-pointer hover:bg-zinc-900"
+                    className={cn(
+                      'flex cursor-pointer items-center gap-2.5 py-2',
+                      active && 'bg-brand-50/80 font-semibold text-brand-700'
+                    )}
                   >
-                    <Icon className="h-4 w-4 text-amber-500" />
+                    <Icon className={cn('h-4 w-4', active ? 'text-brand-600' : 'text-ink-400')} />
                     <span className="text-[13px] font-medium">{item.label}</span>
                   </DropdownMenuItem>
                 );
               })}
-              <DropdownMenuSeparator className="bg-zinc-800" />
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() => navigate('/settings')}
-                className="flex items-center gap-2.5 py-2 cursor-pointer hover:bg-zinc-900"
+                className={cn(
+                  'flex cursor-pointer items-center gap-2.5 py-2',
+                  location.pathname === '/settings' && 'bg-brand-50/80 font-semibold text-brand-700'
+                )}
               >
-                <Settings className="h-4 w-4 text-zinc-400" />
+                <Settings className="h-4 w-4 text-ink-400" />
                 <span className="text-[13px] font-medium">Settings</span>
               </DropdownMenuItem>
               {user ? (
                 <>
-                  <DropdownMenuSeparator className="bg-zinc-800" />
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    onSelect={() => {
-                      logout();
+                    onSelect={async () => {
+                      await logout();
+                      navigate('/login');
                       toast.success('Signed out');
                     }}
-                    className="flex items-center gap-2.5 py-2 text-rose-400 cursor-pointer hover:bg-zinc-900"
+                    className="flex cursor-pointer items-center gap-2.5 py-2 text-rose-600 data-[highlighted]:bg-rose-50 data-[highlighted]:text-rose-700"
                   >
                     <LogOut className="h-4 w-4" />
                     <span className="text-[13px] font-medium">Sign out</span>

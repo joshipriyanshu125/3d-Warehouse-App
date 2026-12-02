@@ -9,7 +9,7 @@ const dockSchema = new mongoose.Schema(
     label: { type: String, required: true, trim: true },
     status: {
       type: String,
-      enum: ['available', 'loading', 'unloading', 'maintenance'],
+      enum: ['available', 'reserved', 'loading', 'unloading', 'maintenance'],
       default: 'available',
       index: true,
     },

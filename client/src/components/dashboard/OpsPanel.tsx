@@ -1,208 +1,245 @@
 import { useState } from 'react';
-import { ChevronRight, DoorOpen } from 'lucide-react';
-import type { Overview, SelectionKind } from '@/types';
+import {
+  Activity,
+  BatteryCharging,
+  ChevronRight,
+  DoorOpen,
+  Forklift,
+  PackageCheck,
+  Radio,
+  Truck,
+} from 'lucide-react';
+import type { ActivityItem, Overview, SelectionKind } from '@/types';
 import { useSceneStore } from '@/stores/scene';
-import { capitalize, cn } from '@/lib/utils';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { Progress } from '@/components/ui/progress';
+import { cn, formatRelative } from '@/lib/utils';
 
 interface OpsPanelProps {
   overview: Overview;
   className?: string;
 }
 
-type Tab = 'docks' | 'forklifts' | 'trucks';
+type Tab = 'docks' | 'forklifts' | 'trucks' | 'activity';
 
-const STATUS_TEXT: Record<string, string> = {
-  available: 'text-zinc-400',
-  loading: 'text-amber-400',
-  unloading: 'text-amber-400',
-  en_route: 'text-sky-400',
-  in_transit: 'text-sky-400',
-  on_site: 'text-violet-400',
-  delayed: 'text-rose-400',
-  maintenance: 'text-rose-400',
-  idle: 'text-zinc-500',
-  charging: 'text-emerald-400',
-  moving: 'text-sky-400',
-  scheduled: 'text-zinc-500',
-  departed: 'text-emerald-400',
+const ACTIVITY_ICON: Record<ActivityItem['type'], typeof Truck> = {
+  truck: Truck,
+  forklift: Forklift,
+  shipment: PackageCheck,
+  dock: DoorOpen,
+  inventory: PackageCheck,
+  system: Radio,
 };
-
-const DOT: Record<string, string> = {
-  available: 'bg-emerald-500',
-  loading: 'bg-amber-400',
-  unloading: 'bg-amber-400',
-  en_route: 'bg-sky-400',
-  in_transit: 'bg-sky-400',
-  on_site: 'bg-violet-400',
-  delayed: 'bg-rose-500',
-  maintenance: 'bg-rose-500',
-  idle: 'bg-zinc-600',
-  charging: 'bg-emerald-400',
-  moving: 'bg-sky-400',
-  scheduled: 'bg-zinc-600',
-  departed: 'bg-emerald-500',
-};
-
-function Row({
-  label,
-  sub,
-  dot,
-  text,
-  status,
-  progress,
-  progressTone = 'bg-amber-500',
-  trailing,
-  onClick,
-}: {
-  label: string;
-  sub: string;
-  dot: string;
-  text: string;
-  status?: string;
-  progress?: number;
-  progressTone?: string;
-  trailing?: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-zinc-900/80"
-    >
-      <span className="w-12 shrink-0">
-        <span className="block truncate font-mono text-[11px] font-bold leading-tight text-zinc-100">{label}</span>
-        <span className="block truncate text-[8.5px] font-medium leading-tight text-zinc-500">{sub}</span>
-      </span>
-      <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dot)} />
-        <span className="truncate text-[10.5px] font-medium text-zinc-300">{text}</span>
-      </span>
-      {typeof progress === 'number' ? (
-        <span className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-zinc-800">
-          <span className={cn('block h-full rounded-full', progressTone)} style={{ width: `${progress}%` }} />
-        </span>
-      ) : null}
-      {trailing ? (
-        <span className="font-mono tabular w-8 shrink-0 text-right text-[9px] text-zinc-500">{trailing}</span>
-      ) : null}
-      <ChevronRight className="h-3 w-3 shrink-0 text-zinc-600 transition-transform group-hover:translate-x-0.5 group-hover:text-amber-400" />
-    </button>
-  );
-}
 
 export function OpsPanel({ overview, className }: OpsPanelProps) {
   const focusSelection = useSceneStore((state) => state.focusSelection);
   const [tab, setTab] = useState<Tab>('docks');
 
   const activeTrucks = overview.trucks.filter((truck) =>
-    ['on_site', 'loading', 'unloading', 'en_route', 'delayed'].includes(truck.status)
+    ['on_site', 'docking', 'loading', 'unloading', 'en_route', 'delayed'].includes(truck.status)
   );
+  const docksBusy = overview.docks.filter((d) => ['loading', 'unloading', 'reserved'].includes(d.status)).length;
 
   function focus(kind: SelectionKind, id: string) {
     focusSelection({ kind, id });
   }
 
-  const tabs: Array<{ key: Tab; label: string; count: string }> = [
-    {
-      key: 'docks',
-      label: 'Docks',
-      count: `${overview.summary.docksAvailable}/${overview.summary.docksTotal}`,
-    },
-    {
-      key: 'forklifts',
-      label: 'Forklifts',
-      count: `${overview.summary.forkliftsActive}/${overview.summary.forkliftsTotal}`,
-    },
+  const tabs: Array<{ key: Tab; label: string; count?: string }> = [
+    { key: 'docks', label: 'Docks', count: `${docksBusy}/${overview.docks.length}` },
+    { key: 'forklifts', label: 'Forklifts', count: `${overview.summary.forkliftsActive}/${overview.forklifts.length}` },
     { key: 'trucks', label: 'Trucks', count: `${activeTrucks.length}` },
+    { key: 'activity', label: 'Feed' },
   ];
 
   return (
-    <div
-      className={cn(
-        'rounded-2xl border border-zinc-800 bg-[#0b1120]/95 p-2 text-zinc-100 shadow-2xl backdrop-blur-xl',
-        className
-      )}
-    >
-      <div className="flex items-center gap-1.5 px-1 pt-0.5">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400">
-          <DoorOpen className="h-3.5 w-3.5" />
-        </span>
-        <div className="flex min-w-0 flex-1 items-center gap-1">
+    <div className={cn('panel flex flex-col overflow-hidden rounded-2xl p-2.5 text-ink-900', className)}>
+      <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1 rounded-xl bg-ink-100/75 p-0.5">
           {tabs.map((item) => (
             <button
               key={item.key}
               type="button"
               onClick={() => setTab(item.key)}
               className={cn(
-                'flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition-all',
+                'flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold transition-all',
                 tab === item.key
-                  ? 'bg-amber-500 text-zinc-950 shadow-sm'
-                  : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                  ? 'bg-white text-ink-900 shadow-sm'
+                  : 'text-ink-500 hover:text-ink-800'
               )}
             >
               <span>{item.label}</span>
-              <span className={cn('font-mono text-[9px]', tab === item.key ? 'text-zinc-950 font-black' : 'text-zinc-400')}>
-                {item.count}
-              </span>
+              {item.count ? (
+                <span className={cn('tabular text-[9px]', tab === item.key ? 'text-brand-600' : 'text-ink-400')}>
+                  {item.count}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
+
+        <span className="hidden shrink-0 items-center gap-1 rounded-lg border border-ink-100 bg-ink-50/80 px-2 py-1 text-[9px] font-semibold text-ink-500 sm:inline-flex">
+          <span
+            className="h-1.5 w-1.5 rounded-full"
+            style={{ backgroundColor: overview.site.accent || '#2563EB' }}
+          />
+          {overview.site.name}
+        </span>
       </div>
 
-      <div className="mt-2 space-y-0.5 border-t border-zinc-800/80 pt-1.5 max-h-[170px] overflow-y-auto scrollbar-thin">
+      <div className="scrollbar-thin mt-2 h-[156px] space-y-0.5 overflow-y-auto pr-0.5">
         {tab === 'docks' &&
-          overview.docks.map((dock) => {
-            const dot = DOT[dock.status] || 'bg-zinc-600';
-            const text = dock.truck
-              ? `${dock.truck.code} · ${capitalize(dock.status)}`
-              : capitalize(dock.status);
-            return (
-              <Row
-                key={dock.id}
-                label={dock.code}
-                sub={dock.label}
-                dot={dot}
-                text={text}
-                progress={dock.truck?.progress}
-                onClick={() => focus('dock', dock.id)}
-              />
-            );
-          })}
+          overview.docks.map((dock) => (
+            <button
+              key={dock.id}
+              type="button"
+              onClick={() => focus('dock', dock.id)}
+              className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-ink-50/90"
+            >
+              <span
+                className={cn(
+                  'flex h-6 w-6 shrink-0 items-center justify-center rounded-md border',
+                  dock.status === 'available'
+                    ? 'border-emerald-100 bg-emerald-50 text-emerald-600'
+                    : dock.status === 'maintenance'
+                      ? 'border-rose-100 bg-rose-50 text-rose-600'
+                      : dock.status === 'reserved'
+                        ? 'border-sky-100 bg-sky-50 text-sky-600'
+                        : 'border-amber-100 bg-amber-50 text-amber-600'
+                )}
+              >
+                <DoorOpen className="h-3 w-3" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10.5px] font-semibold text-ink-900">{dock.label}</span>
+                  <span className="text-[8.5px] font-medium text-ink-400">{dock.code}</span>
+                </span>
+                <span className="block truncate text-[9px] text-ink-400">
+                  {dock.truck
+                    ? `${dock.truck.code} · ${dock.truck.carrier}`
+                    : dock.status === 'maintenance'
+                      ? 'Out of service'
+                      : 'No truck assigned'}
+                </span>
+              </span>
+              {dock.truck ? (
+                <div className="hidden w-14 shrink-0 items-center gap-1 sm:flex">
+                  <Progress value={dock.truck.progress} className="h-1" tone="brand" />
+                  <span className="tabular text-[8px] text-ink-400">{dock.truck.progress}%</span>
+                </div>
+              ) : null}
+              <StatusBadge status={dock.status} className="shrink-0 px-1.5 text-[8px]" />
+              <ChevronRight className="h-3 w-3 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600" />
+            </button>
+          ))}
 
         {tab === 'forklifts' &&
-          overview.forklifts.map((forklift) => {
-            const dot = DOT[forklift.status] || 'bg-zinc-600';
-            const text = `${forklift.operator} · ${capitalize(forklift.status)}`;
-            return (
-              <Row
-                key={forklift.id}
-                label={forklift.code}
-                sub={`${Math.round(forklift.battery)}% batt`}
-                dot={dot}
-                text={text}
-                trailing={`${forklift.movesToday}m`}
-                onClick={() => focus('forklift', forklift.id)}
-              />
-            );
-          })}
+          overview.forklifts.map((forklift) => (
+            <button
+              key={forklift.id}
+              type="button"
+              onClick={() => focus('forklift', forklift.id)}
+              className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-ink-50/90"
+            >
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-amber-100 bg-amber-50 text-amber-600">
+                <Forklift className="h-3 w-3" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10.5px] font-semibold text-ink-900">{forklift.code}</span>
+                  <span className="truncate text-[8.5px] font-medium text-ink-400">{forklift.name}</span>
+                </span>
+                <span className="block truncate text-[9px] text-ink-400">
+                  {forklift.assignedTruck
+                    ? `${forklift.status} ${forklift.assignedTruck.code} at ${forklift.dock?.label ?? 'yard'}`
+                    : forklift.status === 'charging'
+                      ? 'Charging at bay C1'
+                      : forklift.operator}
+                </span>
+              </span>
+              <span className="hidden shrink-0 items-center gap-1 sm:flex">
+                <BatteryCharging
+                  className={cn(
+                    'h-3 w-3',
+                    forklift.battery < 30
+                      ? 'text-rose-500'
+                      : forklift.battery < 50
+                        ? 'text-amber-500'
+                        : 'text-emerald-500'
+                  )}
+                />
+                <span className="tabular text-[8.5px] font-medium text-ink-500">
+                  {Math.round(forklift.battery)}%
+                </span>
+              </span>
+              <StatusBadge status={forklift.status} className="shrink-0 px-1.5 text-[8px]" />
+              <ChevronRight className="h-3 w-3 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600" />
+            </button>
+          ))}
 
         {tab === 'trucks' &&
-          activeTrucks.map((truck) => {
-            const dot = DOT[truck.status] || 'bg-zinc-600';
-            const text = `${truck.carrier} · ${capitalize(truck.status.replace('_', ' '))}`;
-            return (
-              <Row
-                key={truck.id}
-                label={truck.code}
-                sub={truck.dock ? truck.dock.code : 'Yard'}
-                dot={dot}
-                text={text}
-                progress={truck.progress}
-                onClick={() => focus('truck', truck.id)}
-              />
-            );
-          })}
+          activeTrucks.map((truck) => (
+            <button
+              key={truck.id}
+              type="button"
+              onClick={() => focus('truck', truck.id)}
+              className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-ink-50/90"
+            >
+              <span
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border"
+                style={{
+                  borderColor: `${truck.carrierColor}33`,
+                  backgroundColor: `${truck.carrierColor}14`,
+                  color: truck.carrierColor,
+                }}
+              >
+                <Truck className="h-3 w-3" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10.5px] font-semibold text-ink-900">{truck.code}</span>
+                  <span className="truncate text-[8.5px] font-medium text-ink-400">{truck.carrier}</span>
+                </span>
+                <span className="block truncate text-[9px] text-ink-400">
+                  {truck.dock ? `${truck.dock.label} · ` : ''}
+                  {truck.destination}
+                </span>
+              </span>
+              <span className="hidden shrink-0 items-center gap-1.5 sm:flex">
+                <span className="tabular text-[8.5px] font-medium text-ink-500">{truck.progress}%</span>
+                <Progress value={truck.progress} className="h-1 w-10" tone="brand" />
+              </span>
+              <StatusBadge status={truck.status} className="shrink-0 px-1.5 text-[8px]" />
+              <ChevronRight className="h-3 w-3 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600" />
+            </button>
+          ))}
+
+        {tab === 'activity' &&
+          (overview.activity.length ? (
+            overview.activity.slice(0, 7).map((item) => {
+              const Icon = ACTIVITY_ICON[item.type] ?? Activity;
+              return (
+                <div key={item.id} className="flex items-start gap-2 rounded-lg px-2 py-1.5">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-brand-100 bg-brand-50 text-brand-600">
+                    <Icon className="h-2.5 w-2.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[10px] font-semibold text-ink-800">
+                      {item.title}
+                    </span>
+                    <span className="block truncate text-[8.5px] text-ink-400">{item.message}</span>
+                  </span>
+                  <span className="shrink-0 text-[8px] font-medium text-ink-400">
+                    {formatRelative(item.createdAt)}
+                  </span>
+                </div>
+              );
+            })
+          ) : (
+            <div className="flex h-full items-center justify-center text-[10px] text-ink-400">
+              No recent activity for this site.
+            </div>
+          ))}
       </div>
     </div>
   );

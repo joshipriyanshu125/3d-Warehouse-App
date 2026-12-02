@@ -27,7 +27,7 @@ export interface SiteStats {
   capacityTrend: number[];
 }
 
-export type SiteVariant = 'hub' | 'dc' | 'depot';
+export type SiteVariant = 'hub' | 'dc' | 'depot' | 'cold' | 'crossdock' | 'robotics';
 
 export interface Site {
   id: string;
@@ -41,6 +41,7 @@ export interface Site {
   usedPallets: number;
   capacityPercent: number;
   dockCount: number;
+  docksOccupied?: number;
   forkliftCount: number;
   status: 'active' | 'maintenance' | 'paused';
   timezone: string;
@@ -55,7 +56,7 @@ export interface Site {
   updatedAt?: string;
 }
 
-export type DockStatus = 'available' | 'loading' | 'unloading' | 'maintenance';
+export type DockStatus = 'available' | 'reserved' | 'loading' | 'unloading' | 'maintenance';
 
 export interface Dock {
   id: string;
@@ -93,6 +94,7 @@ export type TruckStatus =
   | 'scheduled'
   | 'en_route'
   | 'on_site'
+  | 'docking'
   | 'loading'
   | 'unloading'
   | 'departed'
@@ -202,12 +204,15 @@ export interface OverviewSummary {
   capacityPercent: number;
   capacityPallets: number;
   docksAvailable: number;
+  docksInUse?: number;
   docksTotal: number;
   forkliftsActive: number;
   forkliftsTotal: number;
   activeShipments: number;
   lowStockCount: number;
   totalTrucks: number;
+  outboundToday?: number;
+  putawaysToday?: number;
 }
 
 export interface Overview {
@@ -229,7 +234,14 @@ export interface Overview {
   meta: { generatedAt: string };
 }
 
-export type SelectionKind = 'warehouse' | 'dock' | 'truck' | 'forklift' | 'shipment' | 'inventory';
+export type SelectionKind =
+  | 'warehouse'
+  | 'dock'
+  | 'truck'
+  | 'forklift'
+  | 'shipment'
+  | 'inventory'
+  | 'charger';
 
 export interface Selection {
   kind: SelectionKind;

@@ -35,6 +35,7 @@ const VIOLET = {
 
 const MAP: Record<string, StatusMeta> = {
   available: { label: 'Available', ...EMERALD },
+  reserved: { label: 'Arriving', ...SKY },
   loading: { label: 'Loading', ...AMBER },
   unloading: { label: 'Unloading', ...AMBER },
   maintenance: { label: 'Maintenance', ...ROSE },
@@ -44,6 +45,7 @@ const MAP: Record<string, StatusMeta> = {
   scheduled: { label: 'Scheduled', ...SLATE },
   en_route: { label: 'En route', ...SKY },
   on_site: { label: 'On site', ...VIOLET },
+  docking: { label: 'Docking', ...BLUE },
   departed: { label: 'Departed', ...EMERALD },
   delayed: { label: 'Delayed', ...ROSE },
   confirmed: { label: 'Confirmed', ...SLATE },

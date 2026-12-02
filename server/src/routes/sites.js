@@ -20,7 +20,7 @@ const CATEGORY_COLORS = {
   'Food & Bev': '#E11D48',
 };
 
-const ACTIVE_TRUCK_STATUSES = ['on_site', 'loading', 'unloading'];
+const ACTIVE_TRUCK_STATUSES = ['on_site', 'docking', 'loading', 'unloading'];
 const INBOUND_STATUSES = ['en_route', 'delayed', 'scheduled'];
 
 function withCapacity(site, stockPallets) {
@@ -42,19 +42,25 @@ router.get(
 
     const enriched = await Promise.all(
       sites.map(async (site) => {
-        const [stockAgg, trucksOnSite, inboundTrucks, activeShipments, lowStock] = await Promise.all([
-          InventoryItem.aggregate([
-            { $match: { siteId: site._id } },
-            { $group: { _id: null, pallets: { $sum: '$pallets' }, units: { $sum: '$quantity' } } },
-          ]),
-          Truck.countDocuments({ siteId: site._id, status: { $in: ACTIVE_TRUCK_STATUSES } }),
-          Truck.countDocuments({ siteId: site._id, type: 'inbound', status: { $in: INBOUND_STATUSES } }),
-          Shipment.countDocuments({ siteId: site._id, status: { $ne: 'delivered' } }),
-          InventoryItem.countDocuments({
-            siteId: site._id,
-            $expr: { $lte: ['$quantity', '$reorderPoint'] },
-          }),
-        ]);
+        const [stockAgg, trucksOnSite, inboundTrucks, activeShipments, lowStock, dockCount, docksOccupied] =
+          await Promise.all([
+            InventoryItem.aggregate([
+              { $match: { siteId: site._id } },
+              { $group: { _id: null, pallets: { $sum: '$pallets' }, units: { $sum: '$quantity' } } },
+            ]),
+            Truck.countDocuments({ siteId: site._id, status: { $in: ACTIVE_TRUCK_STATUSES } }),
+            Truck.countDocuments({ siteId: site._id, type: 'inbound', status: { $in: INBOUND_STATUSES } }),
+            Shipment.countDocuments({ siteId: site._id, status: { $ne: 'delivered' } }),
+            InventoryItem.countDocuments({
+              siteId: site._id,
+              $expr: { $lte: ['$quantity', '$reorderPoint'] },
+            }),
+            Dock.countDocuments({ siteId: site._id }),
+            Dock.countDocuments({
+              siteId: site._id,
+              status: { $in: ['loading', 'unloading', 'reserved'] },
+            }),
+          ]);
 
         return {
           ...withCapacity(site, stockAgg[0]?.pallets ?? site.usedPallets),
@@ -63,7 +69,8 @@ router.get(
           inboundTrucks,
           activeShipments,
           lowStockCount: lowStock,
-          dockCount: await Dock.countDocuments({ siteId: site._id }),
+          dockCount,
+          docksOccupied,
         };
       })
     );
@@ -106,10 +113,13 @@ router.get(
       (truck) => truck.type === 'inbound' && INBOUND_STATUSES.includes(truck.status)
     ).length;
     const docksAvailable = docks.filter((dock) => dock.status === 'available').length;
+    const docksInUse = docks.filter((dock) => ['loading', 'unloading', 'reserved'].includes(dock.status)).length;
     const forkliftsActive = forklifts.filter((forklift) =>
       ['loading', 'unloading', 'moving'].includes(forklift.status)
     ).length;
     const activeShipments = shipments.filter((shipment) => shipment.status !== 'delivered').length;
+    const outboundToday = trucks.filter((truck) => truck.type === 'outbound').length * 5 + 8;
+    const putawaysToday = forklifts.reduce((sum, item) => sum + Math.round(item.movesToday * 0.4), 0);
 
     const categoryMap = new Map();
     for (const item of inventory) {
@@ -124,7 +134,7 @@ router.get(
       }))
       .sort((a, b) => b.pallets - a.pallets);
 
-    const statusOrder = { loading: 0, in_transit: 1, delayed: 2, confirmed: 3, delivered: 4 };
+    const statusOrder = { loading: 0, in_transit: 1, delayed: 2, picked: 3, confirmed: 4, delivered: 5 };
     const sortedShipments = [...shipments].sort(
       (a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9)
     );
@@ -145,12 +155,15 @@ router.get(
         capacityPercent: siteData.capacityPercent,
         capacityPallets: site.capacityPallets,
         docksAvailable,
+        docksInUse,
         docksTotal: docks.length,
         forkliftsActive,
         forkliftsTotal: forklifts.length,
         activeShipments,
         lowStockCount,
         totalTrucks: trucks.length,
+        outboundToday,
+        putawaysToday,
       },
       trends: {
         stock: site.stats?.stockTrend || [],

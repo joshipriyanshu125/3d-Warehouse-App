@@ -1,14 +1,14 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss/base";
+@import "tailwindcss/components";
+@import "tailwindcss/utilities";
 
 @layer base {
   :root {
-    color-scheme: dark;
+    color-scheme: light;
   }
 
   * {
-    @apply border-zinc-800;
+    border-color: rgb(226 232 240 / 0.8);
   }
 
   html,
@@ -23,7 +23,11 @@
   }
 
   body {
-    @apply bg-[#070b13] font-sans text-zinc-100 antialiased;
+    background-color: #edf4fd;
+    font-family: "Inter Variable", Inter, system-ui, sans-serif;
+    color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
@@ -33,7 +37,8 @@
   }
 
   ::selection {
-    @apply bg-brand-600/20 text-ink-900;
+    background-color: rgb(37 99 235 / 0.2);
+    color: #0f172a;
   }
 
   :focus-visible {
@@ -43,15 +48,33 @@
 
 @layer utilities {
   .glass {
-    @apply border border-white/70 bg-white/80 shadow-float backdrop-blur-2xl;
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgb(255 255 255 / 0.7);
+    background-color: rgb(255 255 255 / 0.8);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 18px 50px -18px rgba(15, 23, 42, 0.28);
+    -webkit-backdrop-filter: blur(40px);
+    backdrop-filter: blur(40px);
   }
 
   .glass-soft {
-    @apply border border-white/60 bg-white/55 backdrop-blur-xl;
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgb(255 255 255 / 0.6);
+    background-color: rgb(255 255 255 / 0.55);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
   }
 
   .panel {
-    @apply rounded-2xl border border-white/70 bg-white/85 shadow-float backdrop-blur-2xl;
+    border-radius: 1rem;
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgb(255 255 255 / 0.75);
+    background-color: rgb(255 255 255 / 0.85);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 18px 50px -18px rgba(15, 23, 42, 0.28);
+    -webkit-backdrop-filter: blur(40px);
+    backdrop-filter: blur(40px);
   }
 
   .scrollbar-thin {
@@ -91,7 +114,10 @@
   }
 
   .text-gradient {
-    @apply bg-gradient-to-br from-brand-600 via-brand-500 to-sky-500 bg-clip-text text-transparent;
+    background-image: linear-gradient(to bottom right, #2563eb, #3b82f6, #0ea5e9);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
 
   .bg-grid {

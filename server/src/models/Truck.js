@@ -10,7 +10,7 @@ const truckSchema = new mongoose.Schema(
     type: { type: String, enum: ['inbound', 'outbound'], required: true },
     status: {
       type: String,
-      enum: ['scheduled', 'en_route', 'on_site', 'loading', 'unloading', 'departed', 'delayed'],
+      enum: ['scheduled', 'en_route', 'on_site', 'docking', 'loading', 'unloading', 'departed', 'delayed'],
       default: 'scheduled',
       index: true,
     },

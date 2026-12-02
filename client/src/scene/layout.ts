@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { Dock, Forklift, Overview, Selection, Site, Truck } from '@/types';
 
 export type Vec3 = [number, number, number];
@@ -35,6 +36,35 @@ export interface SceneAnchor {
 export const DOCKED_TRUCK_Z = 0.9;
 export const TRUCK_BACK_OFFSET = 2.9;
 
+/**
+ * Shared mutable positions updated inside R3F useFrame at 60 FPS so camera
+ * fly-to and tracking read the live coordinates of animated vehicles without
+ * triggering React re-renders.
+ */
+const livePositions = new Map<string, THREE.Vector3>();
+let lastGateTriggerAt = 0;
+
+export function setLivePosition(key: string, x: number, y: number, z: number) {
+  let vec = livePositions.get(key);
+  if (!vec) {
+    vec = new THREE.Vector3();
+    livePositions.set(key, vec);
+  }
+  vec.set(x, y, z);
+}
+
+export function getLivePosition(key: string): THREE.Vector3 | undefined {
+  return livePositions.get(key);
+}
+
+export function notifyGateActivity(elapsedTime: number) {
+  lastGateTriggerAt = elapsedTime;
+}
+
+export function isGateOpen(elapsedTime: number): boolean {
+  return elapsedTime - lastGateTriggerAt < 2.2;
+}
+
 export function getYardLayout(site: Site): YardLayout {
   const dockCount = Math.max(3, site.dockCount || 4);
   const baySpacing = dockCount > 5 ? 3.25 : dockCount > 3 ? 3.65 : 3.9;
@@ -68,6 +98,21 @@ export function getYardLayout(site: Site): YardLayout {
   };
 }
 
+export function stagedPalletSlots(layout: YardLayout): Array<{
+  pos: [number, number, number];
+  rotation: number;
+  variant: number;
+  scale: number;
+}> {
+  return [
+    { pos: [layout.staging.x - 2.1, 0, layout.staging.z - 1.4], rotation: 0.08, variant: 0, scale: 0.9 },
+    { pos: [layout.staging.x + 1.3, 0, layout.staging.z - 1.9], rotation: -0.12, variant: 1, scale: 0.85 },
+    { pos: [layout.staging.x - 0.9, 0, layout.staging.z + 2.2], rotation: 0.16, variant: 2, scale: 0.8 },
+    { pos: [layout.staging.x + 2.3, 0, layout.staging.z + 2.4], rotation: -0.04, variant: 3, scale: 0.92 },
+    { pos: [-layout.buildingWidth / 2 - 1.3, 0, 6.9], rotation: 0.2, variant: 1, scale: 0.78 },
+  ];
+}
+
 function dockIndexFor(truck: Truck, docks: Dock[]) {
   if (!truck.dock) return -1;
   return docks.findIndex((dock) => dock.code === truck.dock?.code);
@@ -80,21 +125,25 @@ export function truckTransform(
   docks: Dock[]
 ): YardTransform {
   const dockedIndex = dockIndexFor(truck, docks);
-  if (dockedIndex >= 0) {
+  if (dockedIndex >= 0 && truck.status !== 'docking') {
     return { x: layout.bayX[dockedIndex] ?? 0, z: DOCKED_TRUCK_Z, rotation: 0 };
   }
 
+  if (truck.status === 'docking' && dockedIndex >= 0) {
+    return { x: layout.bayX[dockedIndex] ?? 0, z: 6.4, rotation: 0 };
+  }
+
   if (truck.status === 'delayed') {
-    return { x: 9.6, z: layout.roadZ - 0.4, rotation: Math.PI / 2 };
+    return { x: 9.6, z: layout.roadZ - 0.5, rotation: Math.PI / 2 };
   }
 
   if (truck.status === 'en_route') {
     const slots = [-16.5, -21.5, 16.5, 21.5, -11];
-    return { x: slots[index % slots.length], z: layout.roadZ + 1.1, rotation: -Math.PI / 2 };
+    return { x: slots[index % slots.length], z: layout.roadZ + 1.1, rotation: Math.PI / 2 };
   }
 
   if (truck.status === 'departed') {
-    return { x: 20.5, z: layout.roadZ + 1.1, rotation: Math.PI / 2 };
+    return { x: 18.5, z: layout.roadZ + 1.1, rotation: Math.PI / 2 };
   }
 
   if (truck.status === 'scheduled') {
@@ -114,23 +163,23 @@ export function forkliftTransform(
   layout: YardLayout,
   docks: Dock[]
 ): YardTransform {
+  if (forklift.status === 'charging') {
+    return { x: layout.charging.x - 1.1 + (index % 2) * 2.2, z: layout.charging.z + 0.5, rotation: 0 };
+  }
+
   if (forklift.dock) {
     const dockIndex = docks.findIndex((dock) => dock.code === forklift.dock?.code);
     if (dockIndex >= 0) {
       return {
-        x: (layout.bayX[dockIndex] ?? 0) + 1.92,
+        x: (layout.bayX[dockIndex] ?? 0) + 1.85,
         z: 4.15,
         rotation: Math.PI,
       };
     }
   }
 
-  if (forklift.status === 'charging') {
-    return { x: layout.charging.x + (index % 2) * 1.6, z: layout.charging.z, rotation: 0.35 };
-  }
-
   if (forklift.status === 'moving') {
-    return { x: -2.2 + (index % 3) * 2.2, z: 10.2, rotation: Math.PI / 2 };
+    return { x: -2.2 + (index % 3) * 2.2, z: 8.6, rotation: Math.PI / 2 };
   }
 
   return {
@@ -159,6 +208,10 @@ export function getSceneAnchor(
     };
   }
 
+  if (selection.kind === 'charger') {
+    return anchorFor({ x: layout.charging.x, z: layout.charging.z, rotation: 0 }, 1.1);
+  }
+
   if (selection.kind === 'dock') {
     const dockIndex = overview.docks.findIndex((dock) => dock.id === selection.id);
     if (dockIndex < 0) return null;
@@ -166,12 +219,16 @@ export function getSceneAnchor(
   }
 
   if (selection.kind === 'truck') {
+    const live = getLivePosition(`truck:${selection.id}`);
+    if (live) return anchorFor({ x: live.x, z: live.z, rotation: 0 }, 1.2);
     const index = overview.trucks.findIndex((truck) => truck.id === selection.id);
     if (index < 0) return null;
     return anchorFor(truckTransform(overview.trucks[index], index, layout, overview.docks), 1.2);
   }
 
   if (selection.kind === 'forklift') {
+    const live = getLivePosition(`forklift:${selection.id}`);
+    if (live) return anchorFor({ x: live.x, z: live.z, rotation: 0 }, 0.9);
     const index = overview.forklifts.findIndex((forklift) => forklift.id === selection.id);
     if (index < 0) return null;
     return anchorFor(
@@ -183,6 +240,10 @@ export function getSceneAnchor(
   if (selection.kind === 'shipment') {
     const shipment = overview.shipments.find((item) => item.id === selection.id);
     if (!shipment) return null;
+    if (shipment.truck?.id) {
+      const live = getLivePosition(`truck:${shipment.truck.id}`);
+      if (live) return anchorFor({ x: live.x, z: live.z, rotation: 0 }, 1.2);
+    }
     const truckIndex = shipment.truck
       ? overview.trucks.findIndex((truck) => truck.id === shipment.truck?.id)
       : -1;
@@ -196,7 +257,10 @@ export function getSceneAnchor(
   }
 
   if (selection.kind === 'inventory') {
-    return anchorFor({ x: layout.staging.x, z: layout.staging.z, rotation: 0 }, 1.1);
+    const slots = stagedPalletSlots(layout);
+    const invIndex = overview.inventory.findIndex((item) => item.id === selection.id);
+    const slot = slots[Math.max(0, invIndex) % slots.length];
+    return anchorFor({ x: slot.pos[0], z: slot.pos[2], rotation: 0 }, 1.0);
   }
 
   return null;
@@ -208,22 +272,23 @@ export function selectionPosition(
   layout: YardLayout
 ): Vec3 | null {
   if (selection.kind === 'warehouse') return [0, 0, layout.buildingCenterZ];
+  if (selection.kind === 'charger') return [layout.charging.x, 3.0, layout.charging.z];
   if (selection.kind === 'dock') {
     const dockIndex = overview.docks.findIndex((dock) => dock.id === selection.id);
     if (dockIndex < 0) return null;
-    return [layout.bayX[dockIndex] ?? 0, 0, 2.2];
+    return [layout.bayX[dockIndex] ?? 0, 4.4, layout.frontZ + 0.6];
   }
   if (selection.kind === 'truck') {
     const index = overview.trucks.findIndex((truck) => truck.id === selection.id);
     if (index < 0) return null;
     const transform = truckTransform(overview.trucks[index], index, layout, overview.docks);
-    return [transform.x, 3.4, transform.z];
+    return [transform.x, 3.6, transform.z];
   }
   if (selection.kind === 'forklift') {
     const index = overview.forklifts.findIndex((forklift) => forklift.id === selection.id);
     if (index < 0) return null;
     const transform = forkliftTransform(overview.forklifts[index], index, layout, overview.docks);
-    return [transform.x, 2.7, transform.z];
+    return [transform.x, 2.8, transform.z];
   }
   if (selection.kind === 'shipment') {
     const shipment = overview.shipments.find((item) => item.id === selection.id);
@@ -233,12 +298,15 @@ export function selectionPosition(
       : -1;
     if (index >= 0) {
       const transform = truckTransform(overview.trucks[index], index, layout, overview.docks);
-      return [transform.x, 3.4, transform.z];
+      return [transform.x, 3.6, transform.z];
     }
     return [0, 6.5, layout.buildingCenterZ];
   }
   if (selection.kind === 'inventory') {
-    return [layout.staging.x, 2.6, layout.staging.z];
+    const slots = stagedPalletSlots(layout);
+    const invIndex = overview.inventory.findIndex((item) => item.id === selection.id);
+    const slot = slots[Math.max(0, invIndex) % slots.length];
+    return [slot.pos[0], 2.5, slot.pos[2]];
   }
   return null;
 }

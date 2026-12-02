@@ -2,17 +2,20 @@ import { useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { Edges, Html, Outlines, RoundedBox, useCursor } from '@react-three/drei';
 import * as THREE from 'three';
-import type { Dock, DockStatus, Forklift, InventoryItem, Site, Truck } from '@/types';
-import type { YardLayout } from './layout';
+import type { Dock, DockStatus, Forklift, Site, Truck } from '@/types';
+import { DOCKED_TRUCK_Z, isGateOpen, notifyGateActivity, setLivePosition, type YardLayout } from './layout';
 import { SelectionRing } from './SelectionRing';
 
 const GLASS = '#22384c';
 const TIRE = '#1f2937';
-const STEEL = '#93a7ba';
 
-function useInteractive(onSelect: () => void) {
+function useInteractive(onSelect?: () => void) {
   const [hovered, setHovered] = useState(false);
-  useCursor(hovered);
+  useCursor(Boolean(onSelect) && hovered);
+
+  if (!onSelect) {
+    return { hovered: false, handlers: {} };
+  }
 
   const handlers = {
     onPointerOver: (event: ThreeEvent<PointerEvent>) => {
@@ -30,6 +33,31 @@ function useInteractive(onSelect: () => void) {
   };
 
   return { hovered, handlers };
+}
+
+function shortestAngleDiff(from: number, to: number) {
+  let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+function evalPolyline(
+  points: Array<[number, number]>,
+  t: number
+): { x: number; z: number; angle: number } {
+  const segCount = points.length - 1;
+  const scaled = Math.max(0, Math.min(0.9999, t)) * segCount;
+  const idx = Math.floor(scaled);
+  const localT = scaled - idx;
+  const [x1, z1] = points[idx];
+  const [x2, z2] = points[idx + 1];
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  return {
+    x: x1 + dx * localT,
+    z: z1 + dz * localT,
+    angle: Math.atan2(dx, dz),
+  };
 }
 
 function Beacon({
@@ -87,20 +115,130 @@ function Wheel({ position }: { position: [number, number, number] }) {
 
 interface TruckModelProps {
   truck: Truck;
+  index: number;
+  layout: YardLayout;
+  docks: Dock[];
   position: [number, number, number];
   rotation?: number;
   selected: boolean;
   onSelect: () => void;
 }
 
-export function TruckModel({ truck, position, rotation = 0, selected, onSelect }: TruckModelProps) {
+const TRUCK_STATUS_COLOR: Record<string, string> = {
+  loading: '#f59e0b',
+  unloading: '#f59e0b',
+  docking: '#2563eb',
+  en_route: '#0ea5e9',
+  on_site: '#8b5cf6',
+  scheduled: '#94a3b8',
+  departed: '#22c55e',
+  delayed: '#ef4444',
+};
+
+export function TruckModel({
+  truck,
+  index,
+  layout,
+  docks,
+  position,
+  rotation = 0,
+  selected,
+  onSelect,
+}: TruckModelProps) {
   const accent = truck.carrierColor || '#2563eb';
-  const active = truck.status === 'loading' || truck.status === 'unloading';
+  const active = truck.status === 'loading' || truck.status === 'unloading' || truck.status === 'docking';
   const { hovered, handlers } = useInteractive(onSelect);
+  const groupRef = useRef<THREE.Group>(null);
+  const initialized = useRef(false);
+
+  const dockedIndex = truck.dock ? docks.findIndex((d) => d.code === truck.dock?.code) : -1;
+  const bayX = dockedIndex >= 0 ? (layout.bayX[dockedIndex] ?? 0) : 0;
+
+  useFrame(({ clock }, delta) => {
+    const group = groupRef.current;
+    if (!group) return;
+
+    if (!initialized.current) {
+      group.position.set(position[0], position[1], position[2]);
+      group.rotation.y = rotation;
+      initialized.current = true;
+    }
+
+    const elapsed = clock.elapsedTime;
+    let targetX = position[0];
+    let targetZ = position[2];
+    let targetRot = rotation;
+
+    if (truck.status === 'docking') {
+      // Smooth 14s reversing maneuver into the assigned dock bay
+      const cycle = ((elapsed + index * 3.1) % 14) / 14;
+      if (cycle < 0.3) {
+        const p = cycle / 0.3;
+        targetX = THREE.MathUtils.lerp(bayX - 6.2, bayX + 1.2, p);
+        targetZ = THREE.MathUtils.lerp(10.8, 9.6, p);
+        targetRot = Math.PI / 2;
+      } else if (cycle < 0.5) {
+        const p = (cycle - 0.3) / 0.2;
+        targetX = THREE.MathUtils.lerp(bayX + 1.2, bayX, p);
+        targetZ = THREE.MathUtils.lerp(9.6, 6.2, p);
+        targetRot = THREE.MathUtils.lerp(Math.PI / 2, 0, p);
+      } else if (cycle < 0.84) {
+        const p = (cycle - 0.5) / 0.34;
+        const ease = p * p * (3 - 2 * p);
+        targetX = bayX;
+        targetZ = THREE.MathUtils.lerp(6.2, DOCKED_TRUCK_Z, ease);
+        targetRot = 0;
+      } else {
+        targetX = bayX;
+        targetZ = DOCKED_TRUCK_Z;
+        targetRot = 0;
+      }
+    } else if (truck.status === 'en_route') {
+      // Cruise along west access road, lift Gate A barrier, enter yard staging lane
+      const cycle = ((elapsed + index * 4.7) % 18) / 18;
+      if (cycle < 0.45) {
+        const p = cycle / 0.45;
+        targetX = THREE.MathUtils.lerp(-27, layout.gateX, p);
+        targetZ = layout.roadZ + 1.3;
+        targetRot = Math.PI / 2;
+      } else if (cycle < 0.72) {
+        const p = (cycle - 0.45) / 0.27;
+        targetX = layout.gateX;
+        targetZ = THREE.MathUtils.lerp(layout.roadZ + 1.3, 10.6, p);
+        targetRot = Math.PI;
+      } else {
+        const p = (cycle - 0.72) / 0.28;
+        targetX = THREE.MathUtils.lerp(layout.gateX, layout.gateX + 4.2, p);
+        targetZ = THREE.MathUtils.lerp(10.6, 10.2, p);
+        targetRot = Math.PI / 2;
+      }
+      if (Math.abs(targetX - layout.gateX) < 3.5 && targetZ > 11.5) {
+        notifyGateActivity(elapsed);
+      }
+    } else if (truck.status === 'departed') {
+      const cycle = ((elapsed + index * 5.2) % 14) / 14;
+      targetX = THREE.MathUtils.lerp(layout.gateX, 28, cycle);
+      targetZ = layout.roadZ - 1.35;
+      targetRot = Math.PI / 2;
+      if (Math.abs(targetX - layout.gateX) < 3.5) {
+        notifyGateActivity(elapsed);
+      }
+    }
+
+    const posEase = 1 - Math.exp(-delta * 6.5);
+    group.position.x = THREE.MathUtils.lerp(group.position.x, targetX, posEase);
+    group.position.z = THREE.MathUtils.lerp(group.position.z, targetZ, posEase);
+    const diff = shortestAngleDiff(group.rotation.y, targetRot);
+    group.rotation.y += diff * (1 - Math.exp(-delta * 6.5));
+
+    setLivePosition(`truck:${truck.id}`, group.position.x, 0, group.position.z);
+  });
+
+  const statusText = truck.status.replace('_', ' ');
 
   return (
-    <group position={position} rotation-y={rotation} {...handlers}>
-      {selected ? <SelectionRing position={[0, 0.05, 1.35]} radius={3.5} /> : null}
+    <group ref={groupRef} position={position} rotation-y={rotation} {...handlers}>
+      {selected ? <SelectionRing position={[0, 0.05, 1.35]} radius={3.5} color="#2563eb" /> : null}
 
       {/* Trailer body */}
       <mesh position={[0, 1.78, 0]} castShadow receiveShadow>
@@ -110,16 +248,22 @@ export function TruckModel({ truck, position, rotation = 0, selected, onSelect }
           roughness={0.48}
           metalness={0.12}
         >
-          {selected ? <Outlines thickness={0.06} color="#f59e0b" screenspace={false} /> : null}
+          {selected ? <Outlines thickness={0.05} color="#2563eb" screenspace={false} /> : null}
         </meshStandardMaterial>
         <Edges color="#b4c4d4" threshold={20} />
       </mesh>
 
-      {/* Carrier accent band */}
+      {/* Carrier side stripe & branding bar */}
       <mesh position={[0, 0.78, 0]} castShadow>
         <boxGeometry args={[2.46, 0.34, 5.88]} />
         <meshStandardMaterial color={accent} roughness={0.5} />
       </mesh>
+      {[-1.225, 1.225].map((x) => (
+        <mesh key={x} position={[x, 1.92, 0.25]}>
+          <boxGeometry args={[0.02, 0.56, 2.6]} />
+          <meshStandardMaterial color={accent} roughness={0.45} opacity={0.85} transparent />
+        </mesh>
+      ))}
 
       {/* Rear doors */}
       <mesh position={[0, 1.8, -2.94]} castShadow>
@@ -148,12 +292,6 @@ export function TruckModel({ truck, position, rotation = 0, selected, onSelect }
         <boxGeometry args={[2.28, 0.22, 0.16]} />
         <meshStandardMaterial color="#334155" metalness={0.35} roughness={0.5} />
       </mesh>
-      {[-0.74, 0.74].map((x) => (
-        <mesh key={x} position={[x, 0.3, -2.88]}>
-          <boxGeometry args={[0.08, 0.3, 0.08]} />
-          <meshStandardMaterial color="#334155" />
-        </mesh>
-      ))}
 
       {/* Chassis */}
       <mesh position={[0, 0.42, 0.3]} castShadow>
@@ -208,10 +346,6 @@ export function TruckModel({ truck, position, rotation = 0, selected, onSelect }
           />
         </mesh>
       ))}
-      <mesh position={[0, 3.2, 3.62]}>
-        <boxGeometry args={[0.18, 0.18, 0.18]} />
-        <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={0.8} toneMapped={false} />
-      </mesh>
 
       {/* Wheels */}
       <Wheel position={[-1.13, 0.5, 3.9]} />
@@ -226,6 +360,20 @@ export function TruckModel({ truck, position, rotation = 0, selected, onSelect }
       ) : active ? (
         <Beacon color="#22c55e" position={[0, 3.48, 3.6]} size={0.11} />
       ) : null}
+
+      {selected ? (
+        <Html position={[0, 3.85, 1.0]} center zIndexRange={[9, 0]} style={{ pointerEvents: 'none' }}>
+          <div className="pointer-events-none flex select-none items-center gap-2 whitespace-nowrap rounded-xl border border-white/80 bg-ink-900/90 px-2.5 py-1.5 shadow-float backdrop-blur-md">
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: TRUCK_STATUS_COLOR[truck.status] || '#2563eb' }}
+            />
+            <span className="text-[10px] font-semibold text-white">{truck.code}</span>
+            <span className="h-2.5 w-px bg-white/20" />
+            <span className="text-[9px] font-medium capitalize text-white/75">{statusText}</span>
+          </div>
+        </Html>
+      ) : null}
     </group>
   );
 }
@@ -236,36 +384,109 @@ export function TruckModel({ truck, position, rotation = 0, selected, onSelect }
 
 interface ForkliftModelProps {
   forklift: Forklift;
+  index: number;
+  layout: YardLayout;
+  docks: Dock[];
   position: [number, number, number];
   rotation?: number;
   selected: boolean;
+  labelsVisible: boolean;
   onSelect: () => void;
 }
 
+const FORKLIFT_DOT: Record<string, string> = {
+  loading: '#f59e0b',
+  unloading: '#f59e0b',
+  moving: '#2563eb',
+  charging: '#8b5cf6',
+  idle: '#94a3b8',
+  maintenance: '#ef4444',
+};
+
 export function ForkliftModel({
   forklift,
+  index,
+  layout,
+  docks,
   position,
   rotation = 0,
   selected,
+  labelsVisible,
   onSelect,
 }: ForkliftModelProps) {
   const { hovered, handlers } = useInteractive(onSelect);
+  const groupRef = useRef<THREE.Group>(null);
   const lift = useRef<THREE.Group>(null);
-  const hasCargo = ['loading', 'unloading', 'moving'].includes(forklift.status);
-  const working = forklift.status === 'loading' || forklift.status === 'unloading';
+  const initialized = useRef(false);
 
-  useFrame(({ clock }) => {
-    if (!lift.current) return;
-    if (working) {
-      lift.current.position.y = 0.35 + (Math.sin(clock.elapsedTime * 1.3) * 0.5 + 0.5) * 0.85;
-    } else {
-      lift.current.position.y = 0.2;
+  const working = forklift.status === 'loading' || forklift.status === 'unloading';
+  const activeMoving = working || forklift.status === 'moving';
+  const dockIdx = forklift.dock ? docks.findIndex((d) => d.code === forklift.dock?.code) : -1;
+  const dockBayX =
+    dockIdx >= 0
+      ? (layout.bayX[dockIdx] ?? 0)
+      : (layout.bayX[index % layout.bayX.length] ?? 0);
+
+  const waypoints = useMemo<Array<[number, number]>>(
+    () => [
+      [dockBayX, 6.9],
+      [dockBayX, 8.8],
+      [layout.staging.x - 3.2, 8.8],
+      [layout.staging.x - 1.9, layout.staging.z + 0.4],
+    ],
+    [dockBayX, layout.staging.x, layout.staging.z]
+  );
+
+  useFrame(({ clock }, delta) => {
+    const group = groupRef.current;
+    if (!group) return;
+
+    if (!initialized.current) {
+      group.position.set(position[0], position[1], position[2]);
+      group.rotation.y = rotation;
+      initialized.current = true;
     }
+
+    const elapsed = clock.elapsedTime;
+
+    if (activeMoving) {
+      // Smooth 14-second back-and-forth path between dock bay and staging
+      const period = 14;
+      const raw = ((elapsed + index * 3.7) % period) / period;
+      const pingPong = raw < 0.5 ? raw * 2 : (1 - raw) * 2;
+      // Pause gently at endpoints (0 and 1) so lift animation can raise/lower
+      const clamped = THREE.MathUtils.clamp((pingPong - 0.08) / 0.84, 0, 1);
+      const sample = evalPolyline(waypoints, clamped);
+      const heading = raw < 0.5 ? sample.angle + Math.PI : sample.angle;
+
+      const ease = 1 - Math.exp(-delta * 8);
+      group.position.x = THREE.MathUtils.lerp(group.position.x, sample.x, ease);
+      group.position.z = THREE.MathUtils.lerp(group.position.z, sample.z, ease);
+      group.rotation.y += shortestAngleDiff(group.rotation.y, heading) * (1 - Math.exp(-delta * 7));
+
+      if (lift.current) {
+        const atDockOrStaging = pingPong < 0.1 || pingPong > 0.9;
+        const targetLift = atDockOrStaging ? 0.55 + Math.sin(elapsed * 3.5) * 0.22 : 0.34;
+        lift.current.position.y = THREE.MathUtils.lerp(lift.current.position.y, targetLift, ease);
+      }
+    } else {
+      const ease = 1 - Math.exp(-delta * 5);
+      group.position.x = THREE.MathUtils.lerp(group.position.x, position[0], ease);
+      group.position.z = THREE.MathUtils.lerp(group.position.z, position[2], ease);
+      group.rotation.y += shortestAngleDiff(group.rotation.y, rotation) * ease;
+      if (lift.current) {
+        lift.current.position.y = THREE.MathUtils.lerp(lift.current.position.y, 0.2, ease);
+      }
+    }
+
+    setLivePosition(`forklift:${forklift.id}`, group.position.x, 0, group.position.z);
   });
 
+  const hasCargo = ['loading', 'unloading', 'moving'].includes(forklift.status);
+
   return (
-    <group position={position} rotation-y={rotation} {...handlers}>
-      {selected ? <SelectionRing position={[0, 0.04, 0]} radius={1.15} color="#f59e0b" /> : null}
+    <group ref={groupRef} position={position} rotation-y={rotation} {...handlers}>
+      {selected ? <SelectionRing position={[0, 0.04, 0]} radius={1.2} color="#2563eb" /> : null}
 
       {/* Wheels */}
       {[
@@ -273,8 +494,8 @@ export function ForkliftModel({
         [0.48, 0.27, 0.5],
         [-0.48, 0.24, -0.52],
         [0.48, 0.24, -0.52],
-      ].map(([x, y, z], index) => (
-        <mesh key={index} position={[x, y, z]} rotation={[0, 0, Math.PI / 2]} castShadow>
+      ].map(([x, y, z], idx) => (
+        <mesh key={idx} position={[x, y, z]} rotation={[0, 0, Math.PI / 2]} castShadow>
           <cylinderGeometry args={[0.24, 0.24, 0.18, 14]} />
           <meshStandardMaterial color={TIRE} roughness={0.9} />
         </mesh>
@@ -283,12 +504,8 @@ export function ForkliftModel({
       {/* Counterweight and body */}
       <mesh position={[0, 0.68, 0.3]} castShadow>
         <boxGeometry args={[1.02, 0.66, 1.28]} />
-        <meshStandardMaterial
-          color={hovered ? '#ffd875' : '#f3b73e'}
-          roughness={0.48}
-          metalness={0.1}
-        >
-          {selected ? <Outlines thickness={0.06} color="#f59e0b" screenspace={false} /> : null}
+        <meshStandardMaterial color={hovered ? '#ffd875' : '#f3b73e'} roughness={0.48} metalness={0.1}>
+          {selected ? <Outlines thickness={0.05} color="#2563eb" screenspace={false} /> : null}
         </meshStandardMaterial>
         <Edges color="#b98518" threshold={25} />
       </mesh>
@@ -297,7 +514,7 @@ export function ForkliftModel({
         <meshStandardMaterial color="#3b4a5a" roughness={0.65} />
       </mesh>
 
-      {/* Operator seat and steering column */}
+      {/* Operator seat & steering */}
       <mesh position={[0, 1.08, 0.3]}>
         <boxGeometry args={[0.48, 0.16, 0.5]} />
         <meshStandardMaterial color="#26374a" roughness={0.8} />
@@ -321,8 +538,8 @@ export function ForkliftModel({
         [0.44, 1.6, 0.62],
         [-0.44, 1.6, -0.4],
         [0.44, 1.6, -0.4],
-      ].map(([x, y, z], index) => (
-        <mesh key={index} position={[x, y, z]} castShadow>
+      ].map(([x, y, z], idx) => (
+        <mesh key={idx} position={[x, y, z]} castShadow>
           <boxGeometry args={[0.055, 1.05, 0.055]} />
           <meshStandardMaterial color="#38495c" metalness={0.3} roughness={0.5} />
         </mesh>
@@ -378,9 +595,35 @@ export function ForkliftModel({
       <Beacon
         color={working ? '#22c55e' : '#f59e0b'}
         position={[0, 2.26, 0.68]}
-        active={working || forklift.status === 'moving'}
+        active={activeMoving}
         size={0.075}
       />
+
+      {selected ? (
+        <Html position={[0, 2.9, 0]} center zIndexRange={[9, 0]} style={{ pointerEvents: 'none' }}>
+          <div className="pointer-events-none flex select-none items-center gap-2 whitespace-nowrap rounded-xl border border-white/80 bg-ink-900/90 px-2.5 py-1.5 shadow-float backdrop-blur-md">
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: FORKLIFT_DOT[forklift.status] || '#2563eb' }}
+            />
+            <span className="text-[10px] font-semibold text-white">{forklift.code}</span>
+            <span className="h-2.5 w-px bg-white/20" />
+            <span className="text-[9px] font-medium capitalize text-white/75">
+              {forklift.status.replace('_', ' ')}
+            </span>
+          </div>
+        </Html>
+      ) : labelsVisible ? (
+        <Html position={[0, 2.65, 0]} center zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
+          <div className="pointer-events-none flex select-none items-center gap-1 whitespace-nowrap rounded-md border border-white/80 bg-white/88 px-1.5 py-0.5 text-[7.5px] font-bold tracking-[0.04em] text-ink-600 shadow-sm backdrop-blur">
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: FORKLIFT_DOT[forklift.status] || '#94a3b8' }}
+            />
+            {forklift.code}
+          </div>
+        </Html>
+      ) : null}
     </group>
   );
 }
@@ -399,9 +642,43 @@ interface WarehouseBuildingProps {
 export function WarehouseBuilding({ site, layout, selected, onSelect }: WarehouseBuildingProps) {
   const accent = site.accent || '#2563eb';
   const { hovered, handlers } = useInteractive(onSelect);
-  const { buildingWidth: width, buildingDepth: depth, buildingCenterZ: centerZ, frontZ, backZ } = layout;
-  const height = 5.2;
+  const { buildingWidth: width, buildingDepth: depth, buildingCenterZ: centerZ, frontZ, backZ, variant } = layout;
+  const height = variant === 'robotics' ? 5.8 : variant === 'dc' ? 5.5 : 5.2;
   const roofY = height + 0.18;
+
+  const isCold = variant === 'cold';
+  const isRobotics = variant === 'robotics';
+  const isCrossdock = variant === 'crossdock';
+  const isLightShell = isCold || isRobotics;
+
+  const wallFront = hovered
+    ? isLightShell
+      ? '#ffffff'
+      : '#3d78f8'
+    : isLightShell
+      ? '#f3f7fc'
+      : '#2f6bed';
+  const wallSide = hovered
+    ? isLightShell
+      ? '#f8fbff'
+      : '#3d78f8'
+    : isLightShell
+      ? '#e6eef7'
+      : '#2454c9';
+  const wallBack = hovered
+    ? isLightShell
+      ? '#f8fbff'
+      : '#3d78f8'
+    : isLightShell
+      ? '#edf3fa'
+      : '#2a5edb';
+  const roofColor = hovered
+    ? isCold
+      ? '#f8fbff'
+      : '#3a70ef'
+    : isCold
+      ? '#eef4fb'
+      : '#2b5fe0';
 
   return (
     <group {...handlers}>
@@ -417,44 +694,44 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
         <meshStandardMaterial color="#dbe6f3" roughness={0.85} />
       </RoundedBox>
 
-      {/* Cobalt shell */}
+      {/* Main shell */}
       <mesh position={[0, height / 2 + 0.2, backZ]} castShadow receiveShadow>
         <boxGeometry args={[width, height, 0.34]} />
-        <meshStandardMaterial color={hovered ? '#3d78f8' : '#2a5edb'} roughness={0.58} metalness={0.05} />
+        <meshStandardMaterial color={wallBack} roughness={0.58} metalness={0.05} />
       </mesh>
       {[-width / 2, width / 2].map((x) => (
         <mesh key={x} position={[x, height / 2 + 0.2, centerZ]} castShadow receiveShadow>
           <boxGeometry args={[0.34, height, depth]} />
-          <meshStandardMaterial color={hovered ? '#3d78f8' : '#2454c9'} roughness={0.58} metalness={0.05} />
+          <meshStandardMaterial color={wallSide} roughness={0.58} metalness={0.05} />
         </mesh>
       ))}
       <mesh position={[0, height / 2 + 0.2, frontZ]} castShadow receiveShadow>
         <boxGeometry args={[width, height, 0.3]} />
-        <meshStandardMaterial color={hovered ? '#3d78f8' : '#2f6bed'} roughness={0.56} metalness={0.05} />
+        <meshStandardMaterial color={wallFront} roughness={0.56} metalness={0.05} />
       </mesh>
 
       {/* Cladding seams */}
-      {Array.from({ length: Math.floor(width / 2.4) }, (_, index) => (
+      {Array.from({ length: Math.floor(width / 2.4) }, (_, idx) => (
         <mesh
-          key={`seam-${index}`}
-          position={[-width / 2 + 1.2 + index * 2.4, height / 2 + 0.2, frontZ + 0.16]}
+          key={`seam-${idx}`}
+          position={[-width / 2 + 1.2 + idx * 2.4, height / 2 + 0.2, frontZ + 0.16]}
         >
           <boxGeometry args={[0.025, height - 0.3, 0.02]} />
-          <meshStandardMaterial color="#4a7cf0" />
+          <meshStandardMaterial color={isLightShell ? '#cbd9ea' : '#4a7cf0'} />
         </mesh>
       ))}
 
-      {/* White header band + kick plate */}
+      {/* Header trim band + kick plate */}
       <mesh position={[0, height - 0.32, frontZ + 0.17]} castShadow>
-        <boxGeometry args={[width + 0.08, 0.28, 0.08]} />
-        <meshStandardMaterial color="#f2f7ff" roughness={0.5} />
+        <boxGeometry args={[width + 0.08, isLightShell ? 0.42 : 0.28, 0.08]} />
+        <meshStandardMaterial color={isLightShell ? '#2563eb' : '#f2f7ff'} roughness={0.5} />
       </mesh>
       <mesh position={[0, 0.34, frontZ + 0.17]}>
         <boxGeometry args={[width + 0.08, 0.16, 0.06]} />
         <meshStandardMaterial color="#e6eefb" roughness={0.7} />
       </mesh>
 
-      {/* Side windows and doors */}
+      {/* Side windows */}
       {[-width / 2 - 0.02, width / 2 + 0.02].map((x, side) => (
         <group key={side} position={[x, 0, centerZ]}>
           {[-1.5, 0.7].map((offset) => (
@@ -466,58 +743,80 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
         </group>
       ))}
 
-      {/* Blue roof */}
-      <RoundedBox
-        args={[width + 2, 0.36, depth + 1.8]}
-        radius={0.16}
-        smoothness={3}
-        position={[0, roofY, centerZ]}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial color={hovered ? '#3a70ef' : '#2b5fe0'} roughness={0.66} />
-      </RoundedBox>
-      <mesh position={[0, roofY + 0.19, frontZ + 0.4]}>
-        <boxGeometry args={[width + 2.1, 0.05, 0.24]} />
-        <meshStandardMaterial color="#eef4ff" roughness={0.5} />
-      </mesh>
+      {/* Roof */}
+      {isCrossdock ? (
+        <group position={[0, roofY, centerZ]}>
+          <RoundedBox args={[width + 2, 0.3, depth + 1.8]} radius={0.14} smoothness={2} castShadow receiveShadow>
+            <meshStandardMaterial color="#2563eb" roughness={0.62} />
+          </RoundedBox>
+          <mesh position={[0, 0.65, -depth * 0.23]} rotation-x={-0.18} castShadow receiveShadow>
+            <boxGeometry args={[width + 1.9, 0.18, depth * 0.56]} />
+            <meshStandardMaterial color={roofColor} roughness={0.62} />
+          </mesh>
+          <mesh position={[0, 0.65, depth * 0.23]} rotation-x={0.18} castShadow receiveShadow>
+            <boxGeometry args={[width + 1.9, 0.18, depth * 0.56]} />
+            <meshStandardMaterial color="#3b74f6" roughness={0.62} />
+          </mesh>
+        </group>
+      ) : (
+        <>
+          <RoundedBox
+            args={[width + 2, 0.36, depth + 1.8]}
+            radius={0.16}
+            smoothness={3}
+            position={[0, roofY, centerZ]}
+            castShadow
+            receiveShadow
+          >
+            <meshStandardMaterial color={roofColor} roughness={0.66} />
+          </RoundedBox>
+          <mesh position={[0, roofY + 0.19, frontZ + 0.4]}>
+            <boxGeometry args={[width + 2.1, 0.06, 0.24]} />
+            <meshStandardMaterial color={isCold ? '#2563eb' : '#eef4ff'} roughness={0.5} />
+          </mesh>
+        </>
+      )}
 
-      {/* Painted roof roundel */}
-      <mesh rotation-x={-Math.PI / 2} position={[width * 0.2, roofY + 0.195, centerZ + 0.6]}>
-        <ringGeometry args={[0.92, 1.24, 40]} />
-        <meshBasicMaterial color="#f6f9ff" />
-      </mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[width * 0.2, roofY + 0.195, centerZ + 0.6]}>
-        <circleGeometry args={[0.5, 32]} />
-        <meshBasicMaterial color={accent} />
-      </mesh>
+      {/* Painted roof roundel (hub) */}
+      {!isCrossdock ? (
+        <>
+          <mesh rotation-x={-Math.PI / 2} position={[width * 0.2, roofY + 0.195, centerZ + 0.6]}>
+            <ringGeometry args={[0.92, 1.24, 40]} />
+            <meshBasicMaterial color={isLightShell ? '#2563eb' : '#f6f9ff'} />
+          </mesh>
+          <mesh rotation-x={-Math.PI / 2} position={[width * 0.2, roofY + 0.195, centerZ + 0.6]}>
+            <circleGeometry args={[0.5, 32]} />
+            <meshBasicMaterial color={accent} />
+          </mesh>
+        </>
+      ) : null}
 
-      {/* Skylights */}
+      {/* Skylights or solar panels */}
       {[-1, 0, 1].map((slot) => (
         <mesh
           key={slot}
-          position={[slot * (width * 0.25), roofY + 0.2, centerZ - 1.1]}
+          position={[slot * (width * 0.25), roofY + (isCrossdock ? 0.95 : 0.2), centerZ - 1.1]}
           castShadow
         >
-          <boxGeometry args={[width * 0.16, 0.07, 1.05]} />
+          <boxGeometry args={[width * 0.16, 0.08, 1.1]} />
           <meshStandardMaterial
-            color="#78a6ff"
-            emissive="#5b8dff"
-            emissiveIntensity={0.28}
+            color={isRobotics ? '#1e3a8a' : '#78a6ff'}
+            emissive={isRobotics ? '#2563eb' : '#5b8dff'}
+            emissiveIntensity={0.25}
             roughness={0.25}
             metalness={0.3}
           />
         </mesh>
       ))}
 
-      {/* Rooftop units */}
-      {[-width * 0.24, width * 0.26].map((x, index) => (
-        <group key={index} position={[x, roofY + 0.46, centerZ + 1.2]}>
+      {/* Rooftop HVAC / chillers */}
+      {(isCold ? [-width * 0.28, 0, width * 0.28] : [-width * 0.24, width * 0.26]).map((x, idx) => (
+        <group key={idx} position={[x, roofY + (isCrossdock ? 0.95 : 0.46), centerZ + 1.2]}>
           <mesh castShadow>
-            <boxGeometry args={[1.45, 0.55, 1.05]} />
+            <boxGeometry args={[isCold ? 1.85 : 1.45, isCold ? 0.72 : 0.55, 1.05]} />
             <meshStandardMaterial color="#dbe7ff" roughness={0.65} metalness={0.2} />
           </mesh>
-          <mesh position={[0, 0.3, 0]}>
+          <mesh position={[0, isCold ? 0.38 : 0.3, 0]}>
             <cylinderGeometry args={[0.34, 0.34, 0.04, 20]} />
             <meshStandardMaterial color="#8fa7c9" roughness={0.5} metalness={0.4} />
           </mesh>
@@ -536,7 +835,7 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
         </mesh>
         <mesh position={[0.02, 3.7, 0]}>
           <boxGeometry args={[3.84, 0.06, 4.64]} />
-          <meshStandardMaterial color="#eef4ff" />
+          <meshStandardMaterial color={isLightShell ? '#2563eb' : '#eef4ff'} />
         </mesh>
         {[-1.1, 0.35, 1.4].map((z) => (
           <mesh key={z} position={[1.72, 2.25, z]}>
@@ -552,20 +851,26 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
 
       {/* Rooftop site marking */}
       <Html
-        position={[0, roofY + 0.3, centerZ + 1.4]}
+        position={[0, roofY + (isCrossdock ? 1.15 : 0.35), centerZ + 1.4]}
         center
         zIndexRange={[6, 0]}
         style={{ pointerEvents: 'none' }}
       >
-        <div className="pointer-events-none flex select-none items-center gap-2 whitespace-nowrap text-white/95 drop-shadow-[0_1px_1px_rgba(20,50,120,0.35)]">
-          <span className="h-1.5 w-1.5 rounded-full bg-white" />
-          <span className="text-[10px] font-bold tracking-[0.16em]">{site.code}</span>
-          <span className="h-2.5 w-px bg-white/45" />
-          <span className="text-[10px] font-semibold">{site.name}</span>
+        <div
+          className={`pointer-events-none flex select-none items-center gap-2 whitespace-nowrap rounded-full px-2.5 py-0.5 shadow-sm backdrop-blur ${
+            isLightShell
+              ? 'border border-ink-200/80 bg-white/90 text-ink-800'
+              : 'bg-ink-950/35 text-white/95'
+          }`}
+        >
+          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: accent }} />
+          <span className="text-[9.5px] font-bold tracking-[0.14em]">{site.code}</span>
+          <span className="h-2.5 w-px bg-current opacity-30" />
+          <span className="text-[9.5px] font-semibold">{site.name}</span>
         </div>
       </Html>
 
-      {selected ? <SelectionRing position={[0, 0.05, frontZ + 1.2]} radius={3.2} /> : null}
+      {selected ? <SelectionRing position={[0, 0.05, frontZ + 1.2]} radius={3.2} color="#2563eb" /> : null}
     </group>
   );
 }
@@ -576,6 +881,7 @@ export function WarehouseBuilding({ site, layout, selected, onSelect }: Warehous
 
 const DOCK_COLOR: Record<DockStatus, string> = {
   available: '#22c55e',
+  reserved: '#0ea5e9',
   loading: '#f59e0b',
   unloading: '#f59e0b',
   maintenance: '#ef4444',
@@ -592,8 +898,8 @@ interface DockBayProps {
 
 export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: DockBayProps) {
   const { hovered, handlers } = useInteractive(onSelect);
-  const color = DOCK_COLOR[dock.status];
-  const open = dock.status === 'loading' || dock.status === 'unloading';
+  const color = DOCK_COLOR[dock.status] || '#22c55e';
+  const open = dock.status === 'loading' || dock.status === 'unloading' || dock.status === 'reserved';
   const maintenance = dock.status === 'maintenance';
 
   return (
@@ -614,28 +920,48 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
         </mesh>
       ))}
 
-      {/* Door opening */}
+      {/* Door opening (warm lit interior when open) */}
       <mesh position={[0, 1.72, 0.19]}>
         <boxGeometry args={[2.58, 3.18, 0.05]} />
         <meshStandardMaterial
-          color={maintenance ? '#e4edf8' : open ? '#14274a' : '#f7fafd'}
-          roughness={open ? 0.9 : 0.55}
+          color={maintenance ? '#e4edf8' : open ? '#2a3448' : '#f7fafd'}
+          emissive={open ? '#f59e0b' : '#000000'}
+          emissiveIntensity={open ? 0.14 : 0}
+          roughness={open ? 0.85 : 0.55}
           metalness={open ? 0.1 : 0.2}
         >
-          {selected ? <Outlines thickness={0.06} color="#f59e0b" screenspace={false} /> : null}
+          {selected ? <Outlines thickness={0.05} color="#2563eb" screenspace={false} /> : null}
         </meshStandardMaterial>
       </mesh>
 
+      {/* Warm interior light strip & cargo crates inside open dock bays */}
+      {open ? (
+        <group position={[0, 0, 0.23]}>
+          <mesh position={[0, 2.76, 0]}>
+            <boxGeometry args={[2.2, 0.12, 0.04]} />
+            <meshStandardMaterial color="#fef3c7" emissive="#fde68a" emissiveIntensity={1.2} toneMapped={false} />
+          </mesh>
+          <mesh position={[-0.65, 0.55, 0.08]}>
+            <boxGeometry args={[0.72, 0.72, 0.36]} />
+            <meshStandardMaterial color="#deb887" roughness={0.8} />
+          </mesh>
+          <mesh position={[0.65, 0.45, 0.08]}>
+            <boxGeometry args={[0.62, 0.55, 0.36]} />
+            <meshStandardMaterial color="#93c5fd" roughness={0.7} />
+          </mesh>
+        </group>
+      ) : null}
+
       {/* Roll-up door */}
       {open ? (
-        <mesh position={[0, 3.02, 0.24]} castShadow>
-          <boxGeometry args={[2.56, 0.55, 0.08]} />
+        <mesh position={[0, 3.04, 0.24]} castShadow>
+          <boxGeometry args={[2.56, 0.48, 0.08]} />
           <meshStandardMaterial color="#eef4fb" roughness={0.5} metalness={0.25} />
         </mesh>
       ) : (
         <group position={[0, 1.7, 0.24]}>
-          {Array.from({ length: 7 }, (_, index) => (
-            <mesh key={index} position={[0, -1.38 + index * 0.46, 0]}>
+          {Array.from({ length: 7 }, (_, idx) => (
+            <mesh key={idx} position={[0, -1.38 + idx * 0.46, 0]}>
               <boxGeometry args={[2.52, 0.035, 0.025]} />
               <meshStandardMaterial color={maintenance ? '#cbd8e8' : '#dbe5f1'} />
             </mesh>
@@ -643,19 +969,19 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
         </group>
       )}
 
-      {/* Caution barrier across a maintenance bay */}
+      {/* Caution barrier across maintenance bay */}
       {maintenance ? (
         <group position={[0, 0.84, 1.45]}>
-          {Array.from({ length: 5 }, (_, index) => (
-            <mesh key={index} position={[-1 + index * 0.5, 0, 0]}>
+          {Array.from({ length: 5 }, (_, idx) => (
+            <mesh key={idx} position={[-1 + idx * 0.5, 0, 0]}>
               <boxGeometry args={[0.5, 0.18, 0.06]} />
-              <meshStandardMaterial color={index % 2 === 0 ? '#f59e0b' : '#1f2937'} />
+              <meshStandardMaterial color={idx % 2 === 0 ? '#f59e0b' : '#1f2937'} />
             </mesh>
           ))}
         </group>
       ) : null}
 
-      {/* Frame and bumpers */}
+      {/* Frame and canopy */}
       {[-1.34, 1.34].map((offset) => (
         <mesh key={offset} position={[offset, 1.75, 0.3]} castShadow>
           <boxGeometry args={[0.1, 3.45, 0.16]} />
@@ -666,8 +992,6 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
         <boxGeometry args={[2.8, 0.14, 0.18]} />
         <meshStandardMaterial color="#d7e3f5" roughness={0.55} metalness={0.35} />
       </mesh>
-
-      {/* Canopy */}
       <mesh position={[0, 3.73, 1.02]} castShadow>
         <boxGeometry args={[2.95, 0.12, 1.55]} />
         <meshStandardMaterial color="#eff5ff" roughness={0.6} metalness={0.15} />
@@ -679,7 +1003,7 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
         </mesh>
       ))}
 
-      {/* Safety bollards and lamps */}
+      {/* Safety bollards and beacon */}
       {[-1.48, 1.48].map((offset) => (
         <group key={offset} position={[offset, 0, 2.15]}>
           <mesh position={[0, 0.33, 0]} castShadow>
@@ -693,10 +1017,6 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
         </group>
       ))}
       <Beacon color={color} position={[0, 3.92, 0.46]} active={open || maintenance} size={0.085} />
-      <mesh position={[0, 3.58, 0.2]}>
-        <boxGeometry args={[2.2, 0.08, 0.1]} />
-        <meshStandardMaterial color="#dbe6f4" />
-      </mesh>
 
       {maintenance ? (
         <>
@@ -706,13 +1026,8 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
       ) : null}
 
       {labelsVisible ? (
-        <Html
-          position={[0, 4.28, 0.55]}
-          center
-          zIndexRange={[7, 0]}
-          style={{ pointerEvents: 'none' }}
-        >
-          <div className="pointer-events-none flex select-none items-center gap-1.5 whitespace-nowrap rounded-full border border-white/80 bg-white/88 px-2 py-0.5 shadow-sm backdrop-blur">
+        <Html position={[0, 4.28, 0.55]} center zIndexRange={[7, 0]} style={{ pointerEvents: 'none' }}>
+          <div className="pointer-events-none flex select-none items-center gap-1.5 whitespace-nowrap rounded-full border border-white/80 bg-white/90 px-2 py-0.5 shadow-sm backdrop-blur">
             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} />
             <span className="text-[8.5px] font-bold uppercase tracking-[0.08em] text-ink-600">
               {dock.label}
@@ -721,7 +1036,7 @@ export function DockBay({ dock, x, frontZ, selected, labelsVisible, onSelect }: 
         </Html>
       ) : null}
 
-      {selected ? <SelectionRing position={[0, 0.06, 1.45]} radius={1.75} /> : null}
+      {selected ? <SelectionRing position={[0, 0.06, 1.45]} radius={1.75} color="#2563eb" /> : null}
     </group>
   );
 }
@@ -754,12 +1069,17 @@ export function PalletStack({
   rotation = 0,
   scale = 1,
   variant = 0,
+  selected = false,
+  onSelect,
 }: {
   position: [number, number, number];
   rotation?: number;
   scale?: number;
   variant?: number;
+  selected?: boolean;
+  onSelect?: () => void;
 }) {
+  const { hovered, handlers } = useInteractive(onSelect);
   const palettes = useMemo(
     () => [
       ['#7fa8cc', '#e3b56a', '#8fc4a7', '#d7a5a8'],
@@ -780,29 +1100,27 @@ export function PalletStack({
   ];
 
   return (
-    <group position={position} rotation-y={rotation} scale={scale}>
+    <group position={position} rotation-y={rotation} scale={scale} {...handlers}>
+      {selected ? <SelectionRing position={[0, 0.05, 0]} radius={1.65} color="#2563eb" /> : null}
       <mesh position={[0, 0.09, 0]} castShadow receiveShadow>
         <boxGeometry args={[1.95, 0.18, 1.55]} />
         <meshStandardMaterial color="#b98e60" roughness={0.9} />
       </mesh>
-      {boxes.map((box, index) => {
+      {boxes.map((box, idx) => {
         const base = box.level ? 0.68 : 0.18;
         return (
-          <mesh
-            key={index}
-            position={[box.x, base + box.h / 2, box.z]}
-            castShadow
-            receiveShadow
-          >
+          <mesh key={idx} position={[box.x, base + box.h / 2, box.z]} castShadow receiveShadow>
             <boxGeometry args={[0.82, box.h, 0.66]} />
-            <meshStandardMaterial color={colors[box.c]} roughness={0.82} flatShading />
+            <meshStandardMaterial color={hovered ? '#ffffff' : colors[box.c]} roughness={0.82} flatShading>
+              {selected ? <Outlines thickness={0.04} color="#2563eb" screenspace={false} /> : null}
+            </meshStandardMaterial>
             <Edges color="#b8c4d4" threshold={30} />
           </mesh>
         );
       })}
       <mesh position={[0, 0.92, 0]}>
         <boxGeometry args={[1.92, 1.72, 1.52]} />
-        <meshStandardMaterial color="#ffffff" transparent opacity={0.1} roughness={0.2} />
+        <meshStandardMaterial color="#ffffff" transparent opacity={hovered ? 0.2 : 0.1} roughness={0.2} />
       </mesh>
     </group>
   );
@@ -811,7 +1129,7 @@ export function PalletStack({
 export function ContainerStack({
   position,
   rotation = 0,
-  colors = ['#3b7c8f', '#b3574f'],
+  colors = ['#0f766e', '#b3574f'],
 }: {
   position: [number, number, number];
   rotation?: number;
@@ -841,8 +1159,8 @@ function ShippingContainer({
         <meshStandardMaterial color={color} roughness={0.62} metalness={0.24} />
         <Edges color="#e2e8f0" threshold={25} />
       </mesh>
-      {Array.from({ length: 11 }, (_, index) => (
-        <mesh key={index} position={[-2.55 + index * 0.51, 0, 1.235]}>
+      {Array.from({ length: 11 }, (_, idx) => (
+        <mesh key={idx} position={[-2.55 + idx * 0.51, 0, 1.235]}>
           <boxGeometry args={[0.07, 2.25, 0.03]} />
           <meshStandardMaterial color="#0f172a" transparent opacity={0.09} />
         </mesh>
@@ -894,9 +1212,23 @@ export function YardTree({
   );
 }
 
-export function ChargingStation({ position, rotation = 0 }: { position: [number, number, number]; rotation?: number }) {
+export function ChargingStation({
+  position,
+  rotation = 0,
+  selected = false,
+  labelsVisible = true,
+  onSelect,
+}: {
+  position: [number, number, number];
+  rotation?: number;
+  selected?: boolean;
+  labelsVisible?: boolean;
+  onSelect?: () => void;
+}) {
+  const { hovered, handlers } = useInteractive(onSelect);
   return (
-    <group position={position} rotation-y={rotation}>
+    <group position={position} rotation-y={rotation} {...handlers}>
+      {selected ? <SelectionRing position={[0, 0.05, 0]} radius={3.1} color="#2563eb" /> : null}
       <mesh position={[0, 0.04, 0]} receiveShadow>
         <boxGeometry args={[4.8, 0.08, 3]} />
         <meshStandardMaterial color="#c6d5e2" roughness={0.9} />
@@ -909,17 +1241,22 @@ export function ChargingStation({ position, rotation = 0 }: { position: [number,
       ))}
       <mesh position={[0, 2.44, -1.2]} castShadow>
         <boxGeometry args={[4.4, 0.12, 2]} />
-        <meshStandardMaterial color="#dbe7f2" roughness={0.5} metalness={0.15} />
+        <meshStandardMaterial color={hovered ? '#eef5ff' : '#dbe7f2'} roughness={0.5} metalness={0.15} />
       </mesh>
-      {[[-1.1, 0.8], [1.1, 0.8]].map(([x, z], index) => (
-        <group key={index} position={[x, 0, z]}>
+      {[
+        [-1.1, 0.8],
+        [1.1, 0.8],
+      ].map(([x, z], idx) => (
+        <group key={idx} position={[x, 0, z]}>
           <mesh position={[0, 0.85, 0]} castShadow>
             <boxGeometry args={[0.5, 1.6, 0.38]} />
-            <meshStandardMaterial color="#f7fafc" roughness={0.4} metalness={0.2} />
+            <meshStandardMaterial color="#f7fafc" roughness={0.4} metalness={0.2}>
+              {selected ? <Outlines thickness={0.05} color="#2563eb" screenspace={false} /> : null}
+            </meshStandardMaterial>
           </mesh>
           <mesh position={[0, 1.25, 0.2]}>
             <boxGeometry args={[0.3, 0.34, 0.03]} />
-            <meshStandardMaterial color="#7dd3a8" emissive="#34d399" emissiveIntensity={0.45} />
+            <meshStandardMaterial color="#7dd3a8" emissive="#34d399" emissiveIntensity={0.6} />
           </mesh>
           <mesh position={[0.34, 0.55, 0]}>
             <torusGeometry args={[0.17, 0.025, 6, 18, Math.PI]} />
@@ -927,21 +1264,28 @@ export function ChargingStation({ position, rotation = 0 }: { position: [number,
           </mesh>
         </group>
       ))}
-      <Html
-        position={[0, 2.85, -0.9]}
-        center
-        zIndexRange={[5, 0]}
-        style={{ pointerEvents: 'none' }}
-      >
-        <span className="pointer-events-none rounded-full border border-white/70 bg-white/85 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.1em] text-ink-500 shadow-sm backdrop-blur">
-          Charging
-        </span>
-      </Html>
+      {labelsVisible ? (
+        <Html position={[0, 3.15, -1.35]} center zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
+          <span className="pointer-events-none flex items-center gap-1 whitespace-nowrap rounded-full border border-white/80 bg-white/90 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.1em] text-ink-600 shadow-sm backdrop-blur">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            C1 · Charging
+          </span>
+        </Html>
+      ) : null}
     </group>
   );
 }
 
 export function Gatehouse({ position }: { position: [number, number, number] }) {
+  const armRef = useRef<THREE.Group>(null);
+
+  useFrame(({ clock }, delta) => {
+    if (!armRef.current) return;
+    const open = isGateOpen(clock.elapsedTime);
+    const targetRot = open ? 1.12 : 0;
+    armRef.current.rotation.z = THREE.MathUtils.lerp(armRef.current.rotation.z, targetRot, 1 - Math.exp(-delta * 6));
+  });
+
   return (
     <group position={position}>
       {/* Booth */}
@@ -972,17 +1316,17 @@ export function Gatehouse({ position }: { position: [number, number, number] }) 
         </mesh>
       </group>
 
-      {/* Barrier */}
+      {/* Animated barrier arm */}
       <group position={[-1.6, 0, 0]}>
         <mesh position={[0, 0.8, 0]} castShadow>
           <boxGeometry args={[0.24, 1.6, 0.24]} />
           <meshStandardMaterial color="#64748b" metalness={0.4} roughness={0.5} />
         </mesh>
-        <group position={[1.75, 1.3, 0]}>
-          {Array.from({ length: 7 }, (_, index) => (
-            <mesh key={index} position={[-1.5 + index * 0.5, 0, 0]}>
+        <group ref={armRef} position={[0.1, 1.3, 0]}>
+          {Array.from({ length: 7 }, (_, idx) => (
+            <mesh key={idx} position={[0.2 + idx * 0.5, 0, 0]}>
               <boxGeometry args={[0.52, 0.14, 0.1]} />
-              <meshStandardMaterial color={index % 2 === 0 ? '#f8fafc' : '#ef4444'} />
+              <meshStandardMaterial color={idx % 2 === 0 ? '#f8fafc' : '#ef4444'} />
             </mesh>
           ))}
         </group>
@@ -994,13 +1338,8 @@ export function Gatehouse({ position }: { position: [number, number, number] }) 
         <meshStandardMaterial color="#26374a" transparent opacity={0.06} />
       </mesh>
 
-      <Html
-        position={[-1.6, 2.6, 0]}
-        center
-        zIndexRange={[5, 0]}
-        style={{ pointerEvents: 'none' }}
-      >
-        <span className="pointer-events-none rounded-full border border-white/70 bg-white/88 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.12em] text-ink-600 shadow-sm backdrop-blur">
+      <Html position={[-1.6, 2.6, 0]} center zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
+        <span className="pointer-events-none whitespace-nowrap rounded-full border border-white/80 bg-white/90 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.12em] text-ink-600 shadow-sm backdrop-blur">
           Gate A
         </span>
       </Html>
@@ -1021,97 +1360,11 @@ export function LampPost({ position }: { position: [number, number, number] }) {
       </mesh>
       <mesh position={[0.3, 3.31, 0]}>
         <boxGeometry args={[0.26, 0.1, 0.3]} />
-        <meshStandardMaterial
-          color="#fef3c7"
-          emissive="#fde68a"
-          emissiveIntensity={0.9}
-          toneMapped={false}
-        />
+        <meshStandardMaterial color="#fef3c7" emissive="#fde68a" emissiveIntensity={0.9} toneMapped={false} />
       </mesh>
       <mesh position={[0, 0.05, 0]}>
         <cylinderGeometry args={[0.16, 0.2, 0.12, 10]} />
         <meshStandardMaterial color="#64748b" />
-      </mesh>
-    </group>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/*                                Shelving Rack                               */
-/* -------------------------------------------------------------------------- */
-
-export interface ShelvingRackProps {
-  item: InventoryItem;
-  position: [number, number, number];
-  selected: boolean;
-  onSelect: () => void;
-}
-
-export function ShelvingRack({ item, position, selected, onSelect }: ShelvingRackProps) {
-  const { hovered, handlers } = useInteractive(onSelect);
-  const isLow = item.lowStock;
-
-  return (
-    <group position={position} {...handlers}>
-      {selected ? <SelectionRing position={[0, 0.04, 0]} radius={1.3} color="#f59e0b" /> : null}
-
-      {/* Upright steel posts */}
-      {[-0.85, 0.85].map((x) =>
-        [-0.42, 0.42].map((z) => (
-          <mesh key={`${x}-${z}`} position={[x, 1.25, z]} castShadow>
-            <boxGeometry args={[0.07, 2.5, 0.07]} />
-            <meshStandardMaterial color="#334155" roughness={0.6} metalness={0.35}>
-              {selected ? <Outlines thickness={0.04} color="#f59e0b" screenspace={false} /> : null}
-            </meshStandardMaterial>
-          </mesh>
-        ))
-      )}
-
-      {/* Horizontal steel load beams */}
-      {[0.08, 1.3, 2.45].map((y) => (
-        <group key={y} position={[0, y, 0]}>
-          <mesh position={[0, 0, -0.42]} castShadow>
-            <boxGeometry args={[1.76, 0.07, 0.04]} />
-            <meshStandardMaterial color="#d97706" roughness={0.5} metalness={0.3} />
-          </mesh>
-          <mesh position={[0, 0, 0.42]} castShadow>
-            <boxGeometry args={[1.76, 0.07, 0.04]} />
-            <meshStandardMaterial color="#d97706" roughness={0.5} metalness={0.3} />
-          </mesh>
-          <mesh position={[0, 0.02, 0]}>
-            <boxGeometry args={[1.7, 0.02, 0.82]} />
-            <meshStandardMaterial color="#475569" roughness={0.7} metalness={0.4} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Wooden pallet */}
-      <mesh position={[0, 0.16, 0]} castShadow receiveShadow>
-        <boxGeometry args={[1.3, 0.09, 0.76]} />
-        <meshStandardMaterial color="#a17548" roughness={0.9} />
-      </mesh>
-
-      {/* Stacked inventory boxes */}
-      <mesh position={[-0.28, 0.45, -0.1]} castShadow receiveShadow>
-        <boxGeometry args={[0.56, 0.46, 0.44]} />
-        <meshStandardMaterial
-          color={isLow ? '#ef4444' : hovered ? '#fbbf24' : '#f59e0b'}
-          roughness={0.65}
-        >
-          {selected ? <Outlines thickness={0.05} color="#fbbf24" screenspace={false} /> : null}
-        </meshStandardMaterial>
-        <Edges color="#78350f" threshold={20} />
-      </mesh>
-
-      <mesh position={[0.3, 0.41, 0.08]} castShadow receiveShadow>
-        <boxGeometry args={[0.5, 0.38, 0.42]} />
-        <meshStandardMaterial
-          color={isLow ? '#f87171' : hovered ? '#fef08a' : '#d97706'}
-          roughness={0.7}
-        >
-          {selected ? <Outlines thickness={0.05} color="#fbbf24" screenspace={false} /> : null}
-        </meshStandardMaterial>
-        <Edges color="#78350f" threshold={20} />
       </mesh>
     </group>
   );

@@ -34,7 +34,11 @@ const siteSchema = new mongoose.Schema(
     },
     timezone: { type: String, default: 'America/Los_Angeles' },
     scene: {
-      variant: { type: String, enum: ['hub', 'dc', 'depot'], default: 'hub' },
+      variant: {
+        type: String,
+        enum: ['hub', 'dc', 'depot', 'cold', 'crossdock', 'robotics'],
+        default: 'hub',
+      },
       rotation: { type: Number, default: 0 },
     },
     stats: { type: statsSchema, default: () => ({}) },

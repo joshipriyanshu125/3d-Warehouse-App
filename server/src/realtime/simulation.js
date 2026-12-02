@@ -8,11 +8,11 @@ import { Activity } from '../models/Activity.js';
 import { Notification } from '../models/Notification.js';
 import { emitNotification, emitSiteUpdate } from './socket.js';
 
-const POLL_MS = 30_000;
+const POLL_MS = 25_000;
 const MINUTE = 60_000;
 
 async function logActivity(siteId, type, title, message, entityType, entityId) {
-  const activity = await Activity.create({
+  return Activity.create({
     siteId,
     type,
     title,
@@ -20,10 +20,11 @@ async function logActivity(siteId, type, title, message, entityType, entityId) {
     entityType: entityType || null,
     entityId: entityId ? String(entityId) : null,
   });
-  return activity;
 }
 
 async function notify(io, siteId, type, title, message, link = null) {
+  const unreadCount = await Notification.countDocuments({ siteId, read: false });
+  if (unreadCount >= 5) return null;
   const notification = await Notification.create({
     siteId,
     type,
@@ -81,10 +82,7 @@ async function runTick(io, tickCount) {
 
   for (const site of sites) {
     const siteId = site._id;
-    const trucks = await Truck.find({
-      siteId,
-      status: { $in: ['en_route', 'on_site', 'loading', 'unloading', 'delayed'] },
-    });
+    const trucks = await Truck.find({ siteId });
     const truckById = new Map(trucks.map((truck) => [truck.id, truck]));
     const shipments = await Shipment.find({
       siteId,
@@ -94,54 +92,86 @@ async function runTick(io, tickCount) {
     for (const truck of trucks) {
       let changed = false;
 
-      if (truck.status === 'en_route' || truck.status === 'delayed') {
-        truck.progress = Math.min(99, truck.progress + 2);
+      if (truck.status === 'scheduled') {
+        if (tickCount % 3 === 0) {
+          truck.etaMinutes = Math.max(0, truck.etaMinutes - 2);
+          if (truck.etaMinutes <= 18) {
+            truck.status = 'en_route';
+            truck.progress = 20;
+          }
+          changed = true;
+        }
+      } else if (truck.status === 'en_route' || truck.status === 'delayed') {
+        truck.progress = Math.min(99, truck.progress + 4);
         if (tickCount % 2 === 0) truck.etaMinutes = Math.max(0, truck.etaMinutes - 1);
         if (truck.etaMinutes <= 0) {
           const dock = await Dock.findOne({ siteId, status: 'available' });
           if (dock) {
-            truck.status = truck.type === 'outbound' ? 'loading' : 'unloading';
+            truck.status = 'docking';
+            truck.progress = 15;
             truck.dockId = dock._id;
-            dock.status = truck.status;
+            dock.status = 'reserved';
             dock.truckId = truck._id;
             dock.shipmentId = truck.shipmentId || null;
             await dock.save();
             await logActivity(
               siteId,
               'truck',
-              `${truck.code} docked at ${dock.label}`,
-              `${truck.carrier} is now ${truck.status} at ${dock.label}.`,
+              `${truck.code} docking at ${dock.label}`,
+              `${truck.carrier} is reversing into ${dock.label}.`,
               'truck',
               truck._id
             );
+          }
+        }
+        changed = true;
+      } else if (truck.status === 'docking') {
+        truck.progress = Math.min(100, truck.progress + 35);
+        if (truck.progress >= 80) {
+          truck.status = truck.type === 'outbound' ? 'loading' : 'unloading';
+          truck.progress = 12;
+          truck.etaMinutes = 16;
+          if (truck.dockId) {
+            await Dock.updateOne(
+              { _id: truck.dockId },
+              { $set: { status: truck.status, truckId: truck._id, shipmentId: truck.shipmentId || null } }
+            );
+            const dock = await Dock.findById(truck.dockId).select('label');
             await notify(
               io,
               siteId,
               'info',
-              `${truck.code} arrived`,
-              `${truck.carrier} is at ${dock.label}.`,
+              `${truck.code} docked at ${dock?.label || 'bay'}`,
+              `${truck.carrier} started ${truck.status}.`,
               '/'
             );
-            changed = true;
           }
         }
         changed = true;
       } else if (truck.status === 'loading' || truck.status === 'unloading') {
-        truck.progress = Math.min(100, truck.progress + 3);
+        truck.progress = Math.min(100, truck.progress + 4);
+        if (tickCount % 2 === 0 && truck.etaMinutes > 1) truck.etaMinutes -= 1;
         if (truck.progress >= 100) {
+          const oldDockId = truck.dockId;
           truck.status = 'departed';
           truck.etaMinutes = 0;
-          if (truck.dockId) {
+          truck.progress = 10;
+          truck.dockId = null;
+          if (oldDockId) {
             await Dock.updateOne(
-              { _id: truck.dockId },
+              { _id: oldDockId },
               { $set: { status: 'available', truckId: null, shipmentId: null } }
             );
           }
+          await Forklift.updateMany(
+            { siteId, assignedTruckId: truck._id },
+            { $set: { status: 'moving', assignedTruckId: null, dockId: null, speed: 1.1 } }
+          );
           if (truck.shipmentId) {
             const shipment = await Shipment.findById(truck.shipmentId);
             if (shipment && shipment.status !== 'delivered') {
               shipment.status = 'in_transit';
-              shipment.progress = Math.max(shipment.progress, 55);
+              shipment.progress = Math.max(shipment.progress, 60);
               applyStatusToStages(shipment, 'in_transit', new Date());
               await shipment.save();
             }
@@ -162,7 +192,14 @@ async function runTick(io, tickCount) {
             `The trailer is on the road to ${truck.destination}.`,
             '/shipments'
           );
-          changed = true;
+        }
+        changed = true;
+      } else if (truck.status === 'departed') {
+        truck.progress = Math.min(100, truck.progress + 18);
+        if (truck.progress >= 100) {
+          truck.status = 'en_route';
+          truck.progress = 15;
+          truck.etaMinutes = 3;
         }
         changed = true;
       }
@@ -184,7 +221,7 @@ async function runTick(io, tickCount) {
           changed = true;
         }
       } else if (shipment.status === 'in_transit') {
-        shipment.progress = Math.min(100, shipment.progress + 1);
+        shipment.progress = Math.min(100, shipment.progress + 2);
         changed = true;
         if (shipment.progress >= 100) {
           shipment.status = 'delivered';
@@ -218,22 +255,36 @@ async function runTick(io, tickCount) {
 
     const forklifts = await Forklift.find({
       siteId,
-      status: { $in: ['loading', 'unloading', 'moving', 'charging'] },
+      status: { $in: ['loading', 'unloading', 'moving', 'charging', 'idle'] },
     });
+    const busyDock = await Dock.findOne({ siteId, status: { $in: ['loading', 'unloading'] } });
+
     for (const forklift of forklifts) {
       if (forklift.status === 'charging') {
-        forklift.battery = Math.min(100, forklift.battery + 2);
-        if (forklift.battery >= 92) {
-          forklift.status = 'idle';
-          forklift.speed = 0;
+        forklift.battery = Math.min(100, forklift.battery + 3);
+        forklift.speed = 0;
+        if (forklift.battery >= 94) {
+          forklift.status = busyDock ? busyDock.status : 'moving';
+          forklift.dockId = busyDock?._id || null;
+          forklift.assignedTruckId = busyDock?.truckId || null;
+          forklift.speed = 1.1;
+        }
+      } else if (forklift.status === 'idle') {
+        if (tickCount % 3 === 0 && busyDock) {
+          forklift.status = busyDock.status;
+          forklift.dockId = busyDock._id;
+          forklift.assignedTruckId = busyDock.truckId || null;
+          forklift.speed = 0.9;
         }
       } else {
-        forklift.battery = Math.max(5, forklift.battery - 0.4);
-        forklift.speed = Math.round((0.4 + ((tickCount + forklift.movesToday) % 9) * 0.15) * 10) / 10;
-        if (tickCount % 3 === 0) forklift.movesToday += 1;
-        if (forklift.battery < 15) {
+        forklift.battery = Math.max(12, forklift.battery - 0.6);
+        forklift.speed = Math.round((0.6 + ((tickCount + forklift.movesToday) % 8) * 0.14) * 10) / 10;
+        if (tickCount % 2 === 0) forklift.movesToday += 1;
+        if (forklift.battery <= 18) {
           forklift.status = 'charging';
           forklift.speed = 0;
+          forklift.dockId = null;
+          forklift.assignedTruckId = null;
         }
       }
       await forklift.save();

@@ -1,15 +1,12 @@
 import { useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Html } from '@react-three/drei';
-import { MapPin } from 'lucide-react';
-import type { ThreeEvent } from '@react-three/fiber';
 import type { Overview, Selection } from '@/types';
 import { useSceneStore } from '@/stores/scene';
 import { getYardLayout, selectionPosition, forkliftTransform, truckTransform } from './layout';
 import { YardBase } from './Yard';
-import { DockBay, ForkliftModel, ShelvingRack, TruckModel, WarehouseBuilding } from './models';
+import { DockBay, ForkliftModel, TruckModel, WarehouseBuilding } from './models';
 import { CameraRig } from './CameraRig';
-import { SelectionRing } from './SelectionRing';
 
 interface WarehouseSceneProps {
   overview: Overview;
@@ -17,6 +14,7 @@ interface WarehouseSceneProps {
 
 const STATUS_DOT: Record<string, string> = {
   available: '#22c55e',
+  reserved: '#0ea5e9',
   loading: '#f59e0b',
   unloading: '#f59e0b',
   maintenance: '#ef4444',
@@ -24,6 +22,7 @@ const STATUS_DOT: Record<string, string> = {
   moving: '#3b82f6',
   charging: '#8b5cf6',
   en_route: '#0ea5e9',
+  docking: '#2563eb',
   on_site: '#8b5cf6',
   scheduled: '#94a3b8',
   departed: '#22c55e',
@@ -38,23 +37,15 @@ function selectionLabel(
   selection: Selection,
   overview: Overview
 ): { title: string; subtitle: string; color: string } | null {
-  if (selection.kind === 'warehouse') return null;
-  if (selection.kind === 'forklift') {
-    const forklift = overview.forklifts.find((item) => item.id === selection.id);
-    if (!forklift) return null;
-    return {
-      title: `${forklift.code} · ${forklift.name}`,
-      subtitle: `${forklift.operator} · ${forklift.status.replace('_', ' ')}`,
-      color: STATUS_DOT[forklift.status] || '#2563eb',
-    };
+  if (selection.kind === 'warehouse' || selection.kind === 'truck' || selection.kind === 'forklift') {
+    return null;
   }
-  if (selection.kind === 'truck') {
-    const truck = overview.trucks.find((item) => item.id === selection.id);
-    if (!truck) return null;
+  if (selection.kind === 'charger') {
+    const charging = overview.forklifts.find((f) => f.status === 'charging');
     return {
-      title: `${truck.code} · ${truck.carrier}`,
-      subtitle: `${truck.type === 'inbound' ? 'Inbound' : 'Outbound'} · ${truck.status.replace('_', ' ')}`,
-      color: STATUS_DOT[truck.status] || '#2563eb',
+      title: 'C1 · Charger',
+      subtitle: charging ? `Charging ${charging.code}` : 'Free',
+      color: charging ? '#8b5cf6' : '#22c55e',
     };
   }
   if (selection.kind === 'dock') {
@@ -70,7 +61,7 @@ function selectionLabel(
     const shipment = overview.shipments.find((item) => item.id === selection.id);
     if (!shipment) return null;
     return {
-      title: `${shipment.code} · ${shipment.customer}`,
+      title: `#${shipment.code}`,
       subtitle: `${shipment.status.replace('_', ' ')} · ${shipment.destination}`,
       color: STATUS_DOT[shipment.status] || '#2563eb',
     };
@@ -79,7 +70,7 @@ function selectionLabel(
     const item = overview.inventory.find((entry) => entry.id === selection.id);
     if (!item) return null;
     return {
-      title: `${item.sku} · ${item.name}`,
+      title: item.name,
       subtitle: `${item.pallets} pallets · ${item.location}`,
       color: item.lowStock ? '#ef4444' : '#2563eb',
     };
@@ -113,11 +104,6 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
   const label = selection ? selectionLabel(selection, overview) : null;
   const labelPosition = selection ? selectionPosition(selection, overview, layout) : null;
 
-  function handleGroundClick(event: ThreeEvent<MouseEvent>) {
-    if (event.delta > 5) return;
-    setSelection(null);
-  }
-
   return (
     <Canvas
       orthographic
@@ -127,18 +113,18 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
       className="scene-canvas"
       camera={{
         position: [18, 24, 28],
-        zoom: 26,
+        zoom: 25,
         near: 0.1,
-        far: 260,
+        far: 220,
       }}
       gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
     >
-      <fog attach="fog" args={['#0a0e17', 75, 185]} />
-      <ambientLight intensity={0.65} color="#e2e8f0" />
-      <hemisphereLight args={['#ffffff', '#1e293b', 0.6]} />
+      <fog attach="fog" args={['#e8f2fb', 60, 125]} />
+      <ambientLight intensity={0.68} />
+      <hemisphereLight args={['#ffffff', '#bcd3e4', 0.72]} />
       <directionalLight
         position={[18, 30, 20]}
-        intensity={1.7}
+        intensity={1.45}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -150,33 +136,17 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
         shadow-camera-far={90}
         shadow-bias={-0.0004}
       />
-      <directionalLight position={[-22, 16, -14]} intensity={0.4} color="#f59e0b" />
+      <directionalLight position={[-22, 16, -14]} intensity={0.28} color="#dceeff" />
 
-      {/* Ground plate and click-catcher */}
-      <group onClick={handleGroundClick}>
-        <YardBase layout={layout} site={overview.site} />
-      </group>
-
-      {labelsVisible ? (
-        <>
-          <Html
-            position={[layout.staging.x - 2.1, 3.35, layout.staging.z - 1.4]}
-            center
-            zIndexRange={[6, 0]}
-            style={{ pointerEvents: 'none' }}
-          >
-            <MapPin className="h-5 w-5 fill-brand-600 text-white drop-shadow-md" />
-          </Html>
-          <Html
-            position={[layout.staging.x + 1.3, 3.1, layout.staging.z + 2.2]}
-            center
-            zIndexRange={[6, 0]}
-            style={{ pointerEvents: 'none' }}
-          >
-            <MapPin className="h-5 w-5 fill-brand-600 text-white drop-shadow-md" />
-          </Html>
-        </>
-      ) : null}
+      <YardBase
+        layout={layout}
+        site={overview.site}
+        inventory={overview.inventory}
+        selection={selection}
+        labelsVisible={labelsVisible}
+        onSelect={setSelection}
+        onGroundClick={() => setSelection(null)}
+      />
 
       <WarehouseBuilding
         site={overview.site}
@@ -203,6 +173,9 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
           <TruckModel
             key={truck.id}
             truck={truck}
+            index={index}
+            layout={layout}
+            docks={overview.docks}
             position={[transform.x, 0, transform.z]}
             rotation={transform.rotation}
             selected={selectedTruckId === truck.id}
@@ -214,75 +187,40 @@ export function WarehouseScene({ overview }: WarehouseSceneProps) {
       {overview.forklifts.map((forklift, index) => {
         const transform = forkliftTransform(forklift, index, layout, overview.docks);
         return (
-          <group key={forklift.id}>
-            <ForkliftModel
-              forklift={forklift}
-              position={[transform.x, 0, transform.z]}
-              rotation={transform.rotation}
-              selected={selection?.kind === 'forklift' && selection.id === forklift.id}
-              onSelect={() => setSelection({ kind: 'forklift', id: forklift.id })}
-            />
-            {labelsVisible ? (
-              <Html
-                position={[transform.x, 2.7, transform.z]}
-                center
-                zIndexRange={[5, 0]}
-                style={{ pointerEvents: 'none' }}
-              >
-                <div className="pointer-events-none flex select-none items-center gap-1 whitespace-nowrap rounded-md border border-white/70 bg-white/78 px-1.5 py-0.5 text-[7.5px] font-bold tracking-[0.04em] text-ink-500 shadow-sm backdrop-blur">
-                  <span
-                    className="h-1 w-1 rounded-full"
-                    style={{ backgroundColor: STATUS_DOT[forklift.status] || '#94a3b8' }}
-                  />
-                  {forklift.code}
-                </div>
-              </Html>
-            ) : null}
-          </group>
-        );
-      })}
-
-      {/* Shelving racks positioned from inventory data */}
-      {overview.inventory.slice(0, 18).map((item, index) => {
-        const rackX = [-13.5, -8.1, -2.7, 2.7, 8.1, 13.5];
-        const rack = index % rackX.length;
-        const posX = rackX[rack];
-        const posZ = layout.backZ + 2.2;
-        return (
-          <ShelvingRack
-            key={item.id}
-            item={item}
-            position={[posX, 0, posZ]}
-            selected={selection?.kind === 'inventory' && selection.id === item.id}
-            onSelect={() => setSelection({ kind: 'inventory', id: item.id })}
+          <ForkliftModel
+            key={forklift.id}
+            forklift={forklift}
+            index={index}
+            layout={layout}
+            docks={overview.docks}
+            position={[transform.x, 0, transform.z]}
+            rotation={transform.rotation}
+            selected={selection?.kind === 'forklift' && selection.id === forklift.id}
+            labelsVisible={labelsVisible}
+            onSelect={() => setSelection({ kind: 'forklift', id: forklift.id })}
           />
         );
       })}
 
       {label && labelPosition ? (
-        <Html
-          position={labelPosition}
-          center
-          zIndexRange={[9, 0]}
-          style={{ pointerEvents: 'none' }}
-        >
-          <div className="pointer-events-none flex select-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-500/40 bg-ink-950/90 px-2.5 py-1 text-white shadow-[0_6px_18px_-8px_rgba(0,0,0,0.8)] backdrop-blur">
-            <MapPin className="h-3 w-3 fill-amber-500 text-ink-950" />
-            <span className="text-[10px] font-semibold text-amber-400">{label.title}</span>
-            <span className="h-2.5 w-px bg-ink-700" />
-            <span className="text-[9px] font-medium capitalize text-ink-300">{label.subtitle}</span>
+        <Html position={labelPosition} center zIndexRange={[9, 0]} style={{ pointerEvents: 'none' }}>
+          <div className="pointer-events-none flex select-none items-center gap-2 whitespace-nowrap rounded-xl border border-white/80 bg-ink-900/90 px-2.5 py-1.5 shadow-float backdrop-blur-md">
+            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: label.color }} />
+            <span className="text-[10px] font-semibold text-white">{label.title}</span>
+            <span className="h-2.5 w-px bg-white/20" />
+            <span className="text-[9px] font-medium capitalize text-white/75">{label.subtitle}</span>
           </div>
         </Html>
       ) : null}
 
       <ContactShadows
-        position={[0, 0.055, 2]}
-        opacity={0.4}
-        scale={72}
-        blur={2.4}
+        position={[0, 0.07, 2]}
+        opacity={0.26}
+        scale={68}
+        blur={2.6}
         far={14}
-        resolution={1024}
-        color="#000000"
+        resolution={768}
+        color="#52708d"
       />
 
       <CameraRig overview={overview} layout={layout} />

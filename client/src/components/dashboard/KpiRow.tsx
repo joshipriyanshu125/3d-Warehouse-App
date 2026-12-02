@@ -1,115 +1,139 @@
-import { AlertTriangle, Clock3, DoorClosed, Truck } from 'lucide-react';
+import { Boxes, PackageCheck, TrendingDown, TrendingUp, Truck } from 'lucide-react';
 import type { Overview } from '@/types';
-import { useWarehouseStore } from '@/stores/warehouse';
-import { cn } from '@/lib/utils';
+import { Sparkline } from '@/components/ui/sparkline';
+import { cn, formatNumber, formatPercent, formatSigned } from '@/lib/utils';
 
 interface KpiRowProps {
-  overview?: Overview;
+  overview: Overview;
   className?: string;
 }
 
-export function KpiRow({ className }: KpiRowProps) {
-  // Subscribe to warehouse store and tick updates
-  useWarehouseStore((state) => state.lastTick);
-  const currentSiteId = useWarehouseStore((state) => state.currentSiteId);
-  const docks = useWarehouseStore((state) => state.docks);
-  const trucks = useWarehouseStore((state) => state.trucks);
-  const inventory = useWarehouseStore((state) => state.inventory);
-  const shipments = useWarehouseStore((state) => state.shipments);
+function percentChange(data: number[], fallback = 0) {
+  if (!data || data.length < 2) return fallback;
+  const previous = data[data.length - 2];
+  const latest = data[data.length - 1];
+  if (!previous) return fallback;
+  return ((latest - previous) / previous) * 100;
+}
 
-  // Filter items for current site
-  const siteDocks = docks.filter((d) => d.siteId === currentSiteId);
-  const siteTrucks = trucks.filter((t) => t.siteId === currentSiteId);
-  const siteInventory = inventory.filter((i) => i.siteId === currentSiteId);
-  const siteShipments = shipments.filter((s) => s.siteId === currentSiteId);
+export function KpiRow({ overview, className }: KpiRowProps) {
+  const { summary, trends } = overview;
+  const stockDelta = percentChange(trends.stock, 1.8);
+  const stockDiff =
+    trends.stock.length >= 2
+      ? trends.stock[trends.stock.length - 1] - trends.stock[trends.stock.length - 2]
+      : 12;
+  const truckDiff =
+    trends.trucks.length >= 2
+      ? summary.trucksOnSite - trends.trucks[trends.trucks.length - 2]
+      : 1;
+  const docksDocked = summary.docksInUse ?? Math.max(0, summary.docksTotal - summary.docksAvailable);
 
-  // 1. On-time delivery rate
-  const delivered = siteShipments.filter((s) => s.status === 'delivered');
-  const onTimeCount = delivered.filter((s) => s.onTime !== false).length;
-  const otdRate = delivered.length > 0 ? Math.round((onTimeCount / delivered.length) * 100) : 96.2;
-
-  // 2. Docks in use
-  const docksInUse = siteDocks.filter((d) => d.status === 'loading' || d.status === 'unloading').length;
-  const totalDocks = siteDocks.length || 6;
-
-  // 3. Active trucks
-  const activeTrucks = siteTrucks.filter((t) =>
-    ['loading', 'unloading', 'on_site', 'en_route'].includes(t.status)
-  ).length;
-
-  // 4. Low-stock alerts
-  const lowStockAlerts = siteInventory.filter((i) => i.quantity <= i.reorderPoint).length;
-
-  const kpis = [
+  const cards = [
     {
-      key: 'otd',
-      label: 'On-Time Delivery',
-      value: `${otdRate}%`,
-      sub: '30-day baseline',
-      icon: Clock3,
-      accent: 'text-emerald-400',
-      badge: '+1.4% vs target',
-    },
-    {
-      key: 'docks',
-      label: 'Docks In Use',
-      value: `${docksInUse} / ${totalDocks}`,
-      sub: `${totalDocks - docksInUse} bays available`,
-      icon: DoorClosed,
-      accent: 'text-amber-400',
-      badge: 'Active turnover',
+      key: 'stock',
+      label: 'Stock on hand',
+      value: formatNumber(summary.stockPallets),
+      badge: `${stockDiff >= 0 ? '+' : ''}${formatNumber(stockDiff)}`,
+      badgePositive: stockDiff >= 0,
+      sub: `${Math.max(1, Math.round(summary.stockUnits / 1000))}k units · ${overview.inventory.length} SKUs`,
+      trendText: `${formatSigned(stockDelta)} vs last wk`,
+      trendPositive: stockDelta >= 0,
+      icon: Boxes,
+      iconClass: 'border-brand-100 bg-brand-50 text-brand-600',
+      spark: trends.stock,
+      stroke: '#2563EB',
+      fill: '#2563EB',
     },
     {
       key: 'trucks',
-      label: 'Active Trucks',
-      value: `${activeTrucks}`,
-      sub: `${siteTrucks.length} assigned to hub`,
+      label: 'Trucks on site',
+      value: formatNumber(summary.trucksOnSite),
+      badge: `${truckDiff >= 0 ? '+' : ''}${truckDiff}`,
+      badgePositive: truckDiff >= 0,
+      sub: `${formatNumber(summary.inboundTrucks)} inbound · ${formatNumber(docksDocked)} docked`,
+      trendText: `${formatNumber(summary.totalTrucks)} assigned to hub`,
+      trendPositive: true,
       icon: Truck,
-      accent: 'text-amber-400',
-      badge: 'Yard fleet',
+      iconClass: 'border-sky-100 bg-sky-50 text-sky-600',
+      spark: trends.trucks,
+      stroke: '#0EA5E9',
+      fill: '#0EA5E9',
     },
     {
-      key: 'alerts',
-      label: 'Low-Stock Alerts',
-      value: `${lowStockAlerts}`,
-      sub: `${siteInventory.length} monitored SKUs`,
-      icon: AlertTriangle,
-      accent: lowStockAlerts > 0 ? 'text-rose-400' : 'text-zinc-400',
-      badge: lowStockAlerts > 0 ? 'Requires reorder' : 'Optimal',
+      key: 'otd',
+      label: 'On-time delivery',
+      value: formatPercent(summary.onTimeDelivery),
+      badge: formatSigned(summary.otdDelta),
+      badgePositive: summary.otdDelta >= 0,
+      sub: `${formatNumber(overview.site.stats?.onTimeDeliveries ?? 0)}/${formatNumber(
+        overview.site.stats?.totalDeliveries ?? 0
+      )} on time`,
+      trendText: `${formatSigned(summary.otdDelta)} vs 30d avg`,
+      trendPositive: summary.otdDelta >= 0,
+      icon: PackageCheck,
+      iconClass: 'border-emerald-100 bg-emerald-50 text-emerald-600',
+      spark: trends.otd,
+      stroke: '#059669',
+      fill: '#059669',
     },
   ];
 
   return (
-    <div className={cn('grid grid-cols-2 gap-2 sm:grid-cols-4', className)}>
-      {kpis.map((kpi) => {
-        const Icon = kpi.icon;
+    <div className={cn('grid grid-cols-1 gap-2.5 sm:grid-cols-3', className)}>
+      {cards.map((card) => {
+        const Icon = card.icon;
+        const Trend = card.trendPositive ? TrendingUp : TrendingDown;
         return (
           <div
-            key={kpi.key}
-            className="group relative overflow-hidden rounded-xl border border-zinc-800/90 bg-[#0f172a]/90 p-3 shadow-lg backdrop-blur-xl transition-all duration-200 hover:border-amber-500/40"
+            key={card.key}
+            className="panel group relative min-w-0 overflow-hidden rounded-2xl px-3.5 py-2.5 transition-shadow hover:shadow-panel"
           >
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">
-                {kpi.label}
-              </span>
-              <span className={cn('flex h-6 w-6 items-center justify-center rounded-lg bg-zinc-900', kpi.accent)}>
-                <Icon className="h-3.5 w-3.5" />
-              </span>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[9.5px] font-semibold text-ink-500">
+                  <span className={cn('flex h-4 w-4 items-center justify-center rounded-[5px] border', card.iconClass)}>
+                    <Icon className="h-2.5 w-2.5" />
+                  </span>
+                  <span className="truncate">{card.label}</span>
+                </p>
+
+                <div className="mt-1.5 flex items-baseline gap-1.5">
+                  <span className="tabular text-[24px] font-semibold leading-none tracking-[-0.045em] text-ink-900">
+                    {card.value}
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 py-0.5 text-[9px] font-semibold',
+                      card.badgePositive ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                    )}
+                  >
+                    {card.badge}
+                  </span>
+                </div>
+              </div>
+
+              <Sparkline
+                data={card.spark}
+                stroke={card.stroke}
+                fill={card.fill}
+                height={34}
+                className="mt-1 h-[32px] w-[76px] shrink-0 opacity-90"
+              />
             </div>
 
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-mono text-2xl font-black tracking-tight text-white">
-                {kpi.value}
-              </span>
-              <span className="text-[9px] font-semibold text-amber-400/90 font-mono">
-                {kpi.badge}
+            <div className="mt-1.5 flex items-center justify-between gap-2 text-[9px]">
+              <span className="truncate font-medium text-ink-400">{card.sub}</span>
+              <span
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-0.5 font-semibold',
+                  card.trendPositive ? 'text-emerald-600' : 'text-rose-600'
+                )}
+              >
+                <Trend className="h-2.5 w-2.5" />
+                {card.trendText}
               </span>
             </div>
-
-            <p className="mt-1 text-[10px] text-zinc-400 font-medium">{kpi.sub}</p>
-
-            {/* Amber bottom highlight */}
-            <div className="absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-transparent via-amber-500/30 to-transparent group-hover:via-amber-500/70" />
           </div>
         );
       })}

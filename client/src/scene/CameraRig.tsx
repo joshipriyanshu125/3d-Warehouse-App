@@ -14,12 +14,12 @@ interface CameraRigProps {
   layout: YardLayout;
 }
 
-const HOME_DIRECTION = new THREE.Vector3(0.72, 1.02, 1.24).normalize();
-const FOCUS_DIRECTION = new THREE.Vector3(0.7, 1, 1.2).normalize();
-const MAX_PAN_X = 38;
-const MIN_PAN_X = -38;
-const MAX_PAN_Z = 34;
-const MIN_PAN_Z = -30;
+const HOME_DIRECTION = new THREE.Vector3(0.72, 0.98, 1.24).normalize();
+const FOCUS_DIRECTION = new THREE.Vector3(0.7, 0.96, 1.18).normalize();
+const MIN_PAN_X = -34;
+const MAX_PAN_X = 34;
+const MIN_PAN_Z = -28;
+const MAX_PAN_Z = 30;
 
 export function CameraRig({ overview, layout }: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
@@ -31,20 +31,21 @@ export function CameraRig({ overview, layout }: CameraRigProps) {
   const initialised = useRef(false);
 
   const homeZoom = useMemo(() => {
-    if (size.width < 460) return 9.4;
-    if (size.width < 760) return 14;
-    if (size.width < 1080) return 19;
-    if (size.width < 1400) return 24;
-    return 27.5;
+    if (size.width < 460) return 8.6;
+    if (size.width < 760) return 12;
+    if (size.width < 1080) return 15;
+    if (size.width < 1400) return 18;
+    if (size.width < 1600) return 20.5;
+    return 23;
   }, [size.width]);
 
   const homeTarget = useMemo(
-    () => new THREE.Vector3(0, 0.9, layout.buildingCenterZ + 4.8),
+    () => new THREE.Vector3(0.4, 0.8, layout.buildingCenterZ + 6.4),
     [layout.buildingCenterZ]
   );
 
   const desired = useRef({
-    target: new THREE.Vector3(0, 0.9, layout.buildingCenterZ + 4.8),
+    target: new THREE.Vector3(0.4, 0.8, layout.buildingCenterZ + 6.4),
     position: new THREE.Vector3(),
     zoom: homeZoom,
   });
@@ -87,10 +88,8 @@ export function CameraRig({ overview, layout }: CameraRigProps) {
     const anchor = getSceneAnchor(focusTarget, overview, layout);
     if (!anchor) return;
     desired.current.target.set(...anchor.target);
-    desired.current.position
-      .set(...anchor.target)
-      .addScaledVector(FOCUS_DIRECTION, 28);
-    desired.current.zoom = homeZoom * 1.58;
+    desired.current.position.set(...anchor.target).addScaledVector(FOCUS_DIRECTION, 28);
+    desired.current.zoom = homeZoom * 1.56;
     travelling.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusNonce]);
@@ -98,7 +97,8 @@ export function CameraRig({ overview, layout }: CameraRigProps) {
   useEffect(() => {
     registerSceneControls({
       zoomBy: (delta) => {
-        camera.zoom = THREE.MathUtils.clamp(camera.zoom + delta, 6.5, 70);
+        travelling.current = false;
+        camera.zoom = THREE.MathUtils.clamp(camera.zoom + delta, 8.5, 62);
         camera.updateProjectionMatrix();
       },
     });
@@ -116,7 +116,6 @@ export function CameraRig({ overview, layout }: CameraRigProps) {
   }, []);
 
   useEffect(() => {
-    // When site changes, smoothly move the camera to home view of that warehouse
     applyHome();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overview.site.id]);
@@ -125,17 +124,16 @@ export function CameraRig({ overview, layout }: CameraRigProps) {
     const controls = controlsRef.current;
     if (!controls) return;
 
-    // Enforce map boundary limits so the user cannot leave the map
     controls.target.x = THREE.MathUtils.clamp(controls.target.x, MIN_PAN_X, MAX_PAN_X);
     controls.target.z = THREE.MathUtils.clamp(controls.target.z, MIN_PAN_Z, MAX_PAN_Z);
 
     if (!travelling.current) return;
 
-    const positionEase = 1 - Math.exp(-delta * 4.2);
-    const targetEase = 1 - Math.exp(-delta * 5.2);
+    const positionEase = 1 - Math.exp(-delta * 4.5);
+    const targetEase = 1 - Math.exp(-delta * 5.4);
     controls.target.lerp(desired.current.target, targetEase);
     camera.position.lerp(desired.current.position, positionEase);
-    camera.zoom = THREE.MathUtils.damp(camera.zoom, desired.current.zoom, 4.2, delta);
+    camera.zoom = THREE.MathUtils.damp(camera.zoom, desired.current.zoom, 4.5, delta);
     camera.updateProjectionMatrix();
     controls.update();
 
@@ -151,18 +149,18 @@ export function CameraRig({ overview, layout }: CameraRigProps) {
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enablePan={true}
-      panSpeed={0.8}
+      enablePan
+      panSpeed={0.85}
       screenSpacePanning={false}
       enableDamping
       dampingFactor={0.08}
-      rotateSpeed={0.42}
-      zoomSpeed={0.8}
-      minZoom={6.5}
-      maxZoom={70}
-      minPolarAngle={0.55}
-      maxPolarAngle={1.2}
-      target={[0, 0.9, layout.buildingCenterZ + 4.8]}
+      rotateSpeed={0.44}
+      zoomSpeed={0.82}
+      minZoom={8.5}
+      maxZoom={62}
+      minPolarAngle={0.52}
+      maxPolarAngle={1.18}
+      target={[0.4, 0.8, layout.buildingCenterZ + 6.4]}
     />
   );
 }

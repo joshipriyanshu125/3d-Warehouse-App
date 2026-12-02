@@ -126,12 +126,12 @@ export function App() {
           <AppRoutes />
         </AuthBootstrap>
         <Toaster
-          position="top-right"
+          position="top-center"
           richColors
           closeButton
           theme="light"
-          offset={76}
-          mobileOffset={{ top: 76 }}
+          offset={72}
+          mobileOffset={{ top: 72 }}
           toastOptions={{
             style: { fontSize: '12px' },
           }}
