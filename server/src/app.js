@@ -52,12 +52,24 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-app.get('/api/health', (_req, res) => {
-  res.json({
+function healthPayload() {
+  return {
     status: 'ok',
     service: 'waretrack-api',
     time: new Date().toISOString(),
-  });
+  };
+}
+
+app.get('/', (_req, res) => {
+  res.json({ ...healthPayload(), health: '/api/health' });
+});
+
+app.get('/favicon.ico', (_req, res) => {
+  res.status(204).end();
+});
+
+app.get('/api/health', (_req, res) => {
+  res.json(healthPayload());
 });
 
 app.use('/api', apiLimiter);
