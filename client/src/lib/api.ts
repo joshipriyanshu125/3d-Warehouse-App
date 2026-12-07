@@ -9,7 +9,14 @@ import type {
   User,
 } from '@/types';
 
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '/api';
+/** Normalizes an env URL by trimming whitespace, surrounding quotes, and trailing slashes. */
+export function normalizeUrl(raw?: string): string {
+  return (raw ?? '').trim().replace(/^(['"])(.*)\1$/, '$2').trim().replace(/\/+$/, '');
+}
+
+const rawApiUrl = normalizeUrl(import.meta.env.VITE_API_URL as string | undefined);
+const API_BASE = rawApiUrl ? (rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`) : '/api';
+export const BACKEND_ORIGIN = rawApiUrl ? rawApiUrl.replace(/\/api$/, '') : '';
 
 let accessToken: string | null = null;
 

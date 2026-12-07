@@ -1,9 +1,13 @@
 
 import { io, type Socket } from 'socket.io-client';
+import { BACKEND_ORIGIN, normalizeUrl } from './api';
 
 let socket: Socket | null = null;
 
-const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL as string | undefined) || window.location.origin;
+const SOCKET_URL =
+  normalizeUrl(import.meta.env.VITE_SOCKET_URL as string | undefined) ||
+  BACKEND_ORIGIN ||
+  window.location.origin;
 
 export function connectSocket(token: string) {
   if (socket) {
