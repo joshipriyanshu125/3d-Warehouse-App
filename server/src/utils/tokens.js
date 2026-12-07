@@ -7,7 +7,7 @@ export const REFRESH_COOKIE = 'wt_refresh';
 export function signAccessToken(user) {
   return jwt.sign(
     {
-      sub: user._id.toString(),
+      sub: String(user.id ?? user._id),
       role: user.role,
       name: user.name,
       email: user.email,
@@ -19,7 +19,7 @@ export function signAccessToken(user) {
 
 export function signRefreshToken(user) {
   return jwt.sign(
-    { sub: user._id.toString(), type: 'refresh' },
+    { sub: String(user.id ?? user._id), type: 'refresh' },
     env.refreshSecret,
     { expiresIn: env.refreshTtl }
   );

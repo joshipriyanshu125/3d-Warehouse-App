@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { Shipment } from '../models/Shipment.js';
+import { findById, indexById, store } from '../store/memory.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { protect } from '../middleware/auth.js';
 
@@ -8,7 +8,7 @@ router.use(protect);
 
 const STATUS_ORDER = { loading: 0, in_transit: 1, delayed: 2, confirmed: 3, picked: 4, delivered: 5 };
 
-function serialize(shipment) {
+function serialize(shipment, truck) {
   return {
     id: shipment.id,
     code: shipment.code,
@@ -25,11 +25,11 @@ function serialize(shipment) {
     onTime: shipment.onTime,
     stages: shipment.stages,
     lines: shipment.lines,
-    truck: shipment.truckId?.code
+    truck: truck
       ? {
-          id: shipment.truckId.id,
-          code: shipment.truckId.code,
-          carrier: shipment.truckId.carrier,
+          id: truck.id,
+          code: truck.code,
+          carrier: truck.carrier,
         }
       : null,
   };
@@ -39,36 +39,54 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const { siteId, status, q } = req.query;
-    const filter = {};
-    if (siteId) filter.siteId = siteId;
-    if (status && status !== 'all') filter.status = status;
-    if (q) {
-      const safe = String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp(safe, 'i');
-      filter.$or = [{ code: regex }, { customer: regex }, { destination: regex }, { carrier: regex }];
-    }
+    const regex = q
+      ? new RegExp(String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+      : null;
 
-    const shipments = await Shipment.find(filter)
-      .populate('truckId', 'code carrier')
-      .sort({ createdAt: -1 });
+    const shipments = store.shipments
+      .filter((item) => {
+        if (siteId && item.siteId !== String(siteId)) return false;
+        if (status && status !== 'all' && item.status !== String(status)) return false;
+        if (
+          regex &&
+          !regex.test(item.code) &&
+          !regex.test(item.customer) &&
+          !regex.test(item.destination) &&
+          !regex.test(item.carrier)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) ||
+          new Date(b.createdAt) - new Date(a.createdAt)
+      );
 
-    shipments.sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9));
-
+    const truckById = indexById(store.trucks);
     const counts = shipments.reduce((acc, shipment) => {
       acc[shipment.status] = (acc[shipment.status] || 0) + 1;
       return acc;
     }, {});
 
-    res.json({ shipments: shipments.map(serialize), counts, total: shipments.length });
+    res.json({
+      shipments: shipments.map((shipment) =>
+        serialize(shipment, shipment.truckId ? truckById.get(shipment.truckId) : null)
+      ),
+      counts,
+      total: shipments.length,
+    });
   })
 );
 
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const shipment = await Shipment.findById(req.params.id).populate('truckId', 'code carrier');
+    const shipment = findById(store.shipments, req.params.id);
     if (!shipment) return res.status(404).json({ message: 'Shipment not found.' });
-    res.json({ shipment: serialize(shipment) });
+    const truck = shipment.truckId ? findById(store.trucks, shipment.truckId) : null;
+    res.json({ shipment: serialize(shipment, truck) });
   })
 );
 

@@ -2,7 +2,7 @@
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
-import { User } from '../models/User.js';
+import { findById, store } from '../store/memory.js';
 
 export function initSocket(httpServer) {
   const io = new Server(httpServer, {
@@ -18,7 +18,7 @@ export function initSocket(httpServer) {
       const token = socket.handshake.auth?.token;
       if (!token) throw new Error('Missing token');
       const payload = jwt.verify(token, env.accessSecret);
-      const user = await User.findById(payload.sub).select('name role');
+      const user = findById(store.users, payload.sub);
       if (!user) throw new Error('Unknown user');
       socket.user = { id: user.id, name: user.name, role: user.role };
       next();

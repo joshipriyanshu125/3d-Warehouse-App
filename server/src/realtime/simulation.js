@@ -1,39 +1,53 @@
-
 import { env } from '../config/env.js';
-import { Site } from '../models/Site.js';
-import { Dock } from '../models/Dock.js';
-import { Truck } from '../models/Truck.js';
-import { Forklift } from '../models/Forklift.js';
-import { Shipment } from '../models/Shipment.js';
-import { Activity } from '../models/Activity.js';
-import { Notification } from '../models/Notification.js';
+import { createId, findById, serializeRecord, store } from '../store/memory.js';
 import { emitNotification, emitSiteUpdate } from './socket.js';
 
 const POLL_MS = 25_000;
 const MINUTE = 60_000;
+const MAX_ACTIVITIES = 250;
+const MAX_NOTIFICATIONS = 150;
 
-async function logActivity(siteId, type, title, message, entityType, entityId) {
-  return Activity.create({
+function logActivity(siteId, type, title, message, entityType, entityId) {
+  const now = new Date();
+  const entry = {
+    id: createId(),
     siteId,
     type,
     title,
     message,
     entityType: entityType || null,
     entityId: entityId ? String(entityId) : null,
-  });
+    createdAt: now,
+    updatedAt: now,
+  };
+  store.activities.push(entry);
+  if (store.activities.length > MAX_ACTIVITIES) {
+    store.activities.splice(0, store.activities.length - MAX_ACTIVITIES);
+  }
+  return entry;
 }
 
-async function notify(io, siteId, type, title, message, link = null) {
-  const unreadCount = await Notification.countDocuments({ siteId, read: false });
+function notify(io, siteId, type, title, message, link = null) {
+  const unreadCount = store.notifications.filter((n) => n.siteId === siteId && !n.read).length;
   if (unreadCount >= 5) return null;
-  const notification = await Notification.create({
+  const now = new Date();
+  const notification = {
+    id: createId(),
     siteId,
+    userId: null,
     type,
     title,
     message,
+    read: false,
     link,
-  });
-  emitNotification(io, siteId, notification.toJSON());
+    createdAt: now,
+    updatedAt: now,
+  };
+  store.notifications.push(notification);
+  if (store.notifications.length > MAX_NOTIFICATIONS) {
+    store.notifications.splice(0, store.notifications.length - MAX_NOTIFICATIONS);
+  }
+  emitNotification(io, siteId, serializeRecord(notification));
   return notification;
 }
 
@@ -43,52 +57,49 @@ function applyStatusToStages(shipment, status, now) {
   if (index < 0) return;
 
   shipment.stages = shipment.stages.map((stage, i) => {
-    const plain = stage.toObject ? stage.toObject() : stage;
     if (status === 'delivered') {
       return {
-        ...plain,
+        ...stage,
         status: 'done',
-        at: plain.at || new Date(now.getTime() - (4 - i) * 30 * MINUTE),
+        at: stage.at || new Date(now.getTime() - (4 - i) * 30 * MINUTE),
         eta: null,
       };
     }
     if (i < index) {
       return {
-        ...plain,
+        ...stage,
         status: 'done',
-        at: plain.at || new Date(now.getTime() - (index - i) * 30 * MINUTE),
+        at: stage.at || new Date(now.getTime() - (index - i) * 30 * MINUTE),
         eta: null,
       };
     }
     if (i === index) {
       return {
-        ...plain,
+        ...stage,
         status: status === 'delayed' ? 'late' : 'active',
-        at: plain.at || now,
-        eta: plain.eta || new Date(now.getTime() + 30 * MINUTE),
+        at: stage.at || now,
+        eta: stage.eta || new Date(now.getTime() + 30 * MINUTE),
       };
     }
     return {
-      ...plain,
+      ...stage,
       status: 'upcoming',
       at: null,
-      eta: plain.eta || new Date(now.getTime() + (i - index) * 35 * MINUTE),
+      eta: stage.eta || new Date(now.getTime() + (i - index) * 35 * MINUTE),
     };
   });
 }
 
 async function runTick(io, tickCount) {
-  const sites = await Site.find().select('_id code');
   const changedSites = new Set();
 
-  for (const site of sites) {
-    const siteId = site._id;
-    const trucks = await Truck.find({ siteId });
+  for (const site of store.sites) {
+    const siteId = site.id;
+    const trucks = store.trucks.filter((truck) => truck.siteId === siteId);
     const truckById = new Map(trucks.map((truck) => [truck.id, truck]));
-    const shipments = await Shipment.find({
-      siteId,
-      status: { $in: ['loading', 'in_transit'] },
-    });
+    const shipments = store.shipments.filter(
+      (shipment) => shipment.siteId === siteId && ['loading', 'in_transit'].includes(shipment.status)
+    );
 
     for (const truck of trucks) {
       let changed = false;
@@ -106,22 +117,22 @@ async function runTick(io, tickCount) {
         truck.progress = Math.min(99, truck.progress + 4);
         if (tickCount % 2 === 0) truck.etaMinutes = Math.max(0, truck.etaMinutes - 1);
         if (truck.etaMinutes <= 0) {
-          const dock = await Dock.findOne({ siteId, status: 'available' });
+          const dock = store.docks.find((item) => item.siteId === siteId && item.status === 'available');
           if (dock) {
             truck.status = 'docking';
             truck.progress = 15;
-            truck.dockId = dock._id;
+            truck.dockId = dock.id;
             dock.status = 'reserved';
-            dock.truckId = truck._id;
+            dock.truckId = truck.id;
             dock.shipmentId = truck.shipmentId || null;
-            await dock.save();
-            await logActivity(
+            dock.updatedAt = new Date();
+            logActivity(
               siteId,
               'truck',
               `${truck.code} docking at ${dock.label}`,
               `${truck.carrier} is reversing into ${dock.label}.`,
               'truck',
-              truck._id
+              truck.id
             );
           }
         }
@@ -133,12 +144,14 @@ async function runTick(io, tickCount) {
           truck.progress = 12;
           truck.etaMinutes = 16;
           if (truck.dockId) {
-            await Dock.updateOne(
-              { _id: truck.dockId },
-              { $set: { status: truck.status, truckId: truck._id, shipmentId: truck.shipmentId || null } }
-            );
-            const dock = await Dock.findById(truck.dockId).select('label');
-            await notify(
+            const dock = findById(store.docks, truck.dockId);
+            if (dock) {
+              dock.status = truck.status;
+              dock.truckId = truck.id;
+              dock.shipmentId = truck.shipmentId || null;
+              dock.updatedAt = new Date();
+            }
+            notify(
               io,
               siteId,
               'info',
@@ -159,33 +172,41 @@ async function runTick(io, tickCount) {
           truck.progress = 10;
           truck.dockId = null;
           if (oldDockId) {
-            await Dock.updateOne(
-              { _id: oldDockId },
-              { $set: { status: 'available', truckId: null, shipmentId: null } }
-            );
+            const oldDock = findById(store.docks, oldDockId);
+            if (oldDock) {
+              oldDock.status = 'available';
+              oldDock.truckId = null;
+              oldDock.shipmentId = null;
+              oldDock.updatedAt = new Date();
+            }
           }
-          await Forklift.updateMany(
-            { siteId, assignedTruckId: truck._id },
-            { $set: { status: 'moving', assignedTruckId: null, dockId: null, speed: 1.1 } }
-          );
+          for (const forklift of store.forklifts) {
+            if (forklift.siteId === siteId && forklift.assignedTruckId === truck.id) {
+              forklift.status = 'moving';
+              forklift.assignedTruckId = null;
+              forklift.dockId = null;
+              forklift.speed = 1.1;
+              forklift.updatedAt = new Date();
+            }
+          }
           if (truck.shipmentId) {
-            const shipment = await Shipment.findById(truck.shipmentId);
+            const shipment = findById(store.shipments, truck.shipmentId);
             if (shipment && shipment.status !== 'delivered') {
               shipment.status = 'in_transit';
               shipment.progress = Math.max(shipment.progress, 60);
               applyStatusToStages(shipment, 'in_transit', new Date());
-              await shipment.save();
+              shipment.updatedAt = new Date();
             }
           }
-          await logActivity(
+          logActivity(
             siteId,
             'truck',
             `${truck.code} departed`,
             `${truck.carrier} left the yard toward ${truck.destination}.`,
             'truck',
-            truck._id
+            truck.id
           );
-          await notify(
+          notify(
             io,
             siteId,
             'success',
@@ -206,14 +227,14 @@ async function runTick(io, tickCount) {
       }
 
       if (changed) {
-        await truck.save();
-        changedSites.add(String(siteId));
+        truck.updatedAt = new Date();
+        changedSites.add(siteId);
       }
     }
 
     for (const shipment of shipments) {
       let changed = false;
-      const truck = shipment.truckId ? truckById.get(String(shipment.truckId)) : null;
+      const truck = shipment.truckId ? truckById.get(shipment.truckId) : null;
 
       if (shipment.status === 'loading') {
         const nextProgress = Math.max(shipment.progress, truck?.progress || 0);
@@ -229,15 +250,15 @@ async function runTick(io, tickCount) {
           shipment.deliveredAt = new Date();
           shipment.onTime = true;
           applyStatusToStages(shipment, 'delivered', new Date());
-          await logActivity(
+          logActivity(
             siteId,
             'shipment',
             `${shipment.code} delivered`,
             `${shipment.customer} received the shipment on time.`,
             'shipment',
-            shipment._id
+            shipment.id
           );
-          await notify(
+          notify(
             io,
             siteId,
             'success',
@@ -249,16 +270,19 @@ async function runTick(io, tickCount) {
       }
 
       if (changed) {
-        await shipment.save();
-        changedSites.add(String(siteId));
+        shipment.updatedAt = new Date();
+        changedSites.add(siteId);
       }
     }
 
-    const forklifts = await Forklift.find({
-      siteId,
-      status: { $in: ['loading', 'unloading', 'moving', 'charging', 'idle'] },
-    });
-    const busyDock = await Dock.findOne({ siteId, status: { $in: ['loading', 'unloading'] } });
+    const forklifts = store.forklifts.filter(
+      (forklift) =>
+        forklift.siteId === siteId &&
+        ['loading', 'unloading', 'moving', 'charging', 'idle'].includes(forklift.status)
+    );
+    const busyDock = store.docks.find(
+      (dock) => dock.siteId === siteId && ['loading', 'unloading'].includes(dock.status)
+    );
 
     for (const forklift of forklifts) {
       if (forklift.status === 'charging') {
@@ -266,14 +290,14 @@ async function runTick(io, tickCount) {
         forklift.speed = 0;
         if (forklift.battery >= 94) {
           forklift.status = busyDock ? busyDock.status : 'moving';
-          forklift.dockId = busyDock?._id || null;
+          forklift.dockId = busyDock?.id || null;
           forklift.assignedTruckId = busyDock?.truckId || null;
           forklift.speed = 1.1;
         }
       } else if (forklift.status === 'idle') {
         if (tickCount % 3 === 0 && busyDock) {
           forklift.status = busyDock.status;
-          forklift.dockId = busyDock._id;
+          forklift.dockId = busyDock.id;
           forklift.assignedTruckId = busyDock.truckId || null;
           forklift.speed = 0.9;
         }
@@ -288,8 +312,8 @@ async function runTick(io, tickCount) {
           forklift.assignedTruckId = null;
         }
       }
-      await forklift.save();
-      changedSites.add(String(siteId));
+      forklift.updatedAt = new Date();
+      changedSites.add(siteId);
     }
   }
 

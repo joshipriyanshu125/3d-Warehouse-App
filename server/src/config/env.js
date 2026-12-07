@@ -15,8 +15,6 @@ export const env = {
   nodeEnv: cleanEnv(process.env.NODE_ENV, 'development'),
   port: Number(cleanEnv(process.env.PORT, '5000')),
   clientUrl: cleanEnv(process.env.CLIENT_URL, 'http://localhost:5173'),
-  mongoUri: cleanEnv(process.env.MONGO_URI, ''),
-  mongoDbName: cleanEnv(process.env.MONGO_DB_NAME, 'waretrack'),
   accessSecret: cleanEnv(process.env.JWT_ACCESS_SECRET, 'dev-access-secret'),
   refreshSecret: cleanEnv(process.env.JWT_REFRESH_SECRET, 'dev-refresh-secret'),
   accessTtl: cleanEnv(process.env.ACCESS_TOKEN_TTL, '1h'),

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { InventoryItem } from '../models/InventoryItem.js';
+import { findById, serializeInventory, store } from '../store/memory.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { protect, authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
@@ -16,19 +16,19 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const { siteId, q, category, lowStock } = req.query;
-    const filter = {};
+    const regex = q ? new RegExp(escapeRegex(String(q).trim()), 'i') : null;
 
-    if (siteId) filter.siteId = siteId;
-    if (category && category !== 'all') filter.category = category;
-    if (q) {
-      const regex = new RegExp(escapeRegex(String(q).trim()), 'i');
-      filter.$or = [{ name: regex }, { sku: regex }, { location: regex }];
-    }
-    if (lowStock === 'true') {
-      filter.$expr = { $lte: ['$quantity', '$reorderPoint'] };
-    }
-
-    const items = await InventoryItem.find(filter).sort({ category: 1, name: 1 });
+    const items = store.inventory
+      .filter((item) => {
+        if (siteId && item.siteId !== String(siteId)) return false;
+        if (category && category !== 'all' && item.category !== String(category)) return false;
+        if (regex && !regex.test(item.name) && !regex.test(item.sku) && !regex.test(item.location)) {
+          return false;
+        }
+        if (lowStock === 'true' && item.quantity > item.reorderPoint) return false;
+        return true;
+      })
+      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
 
     const summary = items.reduce(
       (acc, item) => {
@@ -41,7 +41,7 @@ router.get(
     );
 
     res.json({
-      items: items.map((item) => item.toJSON()),
+      items: items.map(serializeInventory),
       summary: { ...summary, skus: items.length },
     });
   })
@@ -57,7 +57,7 @@ router.patch(
     })
   ),
   asyncHandler(async (req, res) => {
-    const item = await InventoryItem.findById(req.params.id);
+    const item = findById(store.inventory, req.params.id);
     if (!item) return res.status(404).json({ message: 'Inventory item not found.' });
 
     if (req.body.quantity !== undefined) {
@@ -68,9 +68,9 @@ router.patch(
     if (req.body.reorderPoint !== undefined) {
       item.reorderPoint = req.body.reorderPoint;
     }
+    item.updatedAt = new Date();
 
-    await item.save();
-    res.json({ item: item.toJSON() });
+    res.json({ item: serializeInventory(item) });
   })
 );
 

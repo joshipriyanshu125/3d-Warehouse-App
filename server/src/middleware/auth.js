@@ -1,5 +1,5 @@
 import { verifyAccessToken } from '../utils/tokens.js';
-import { User } from '../models/User.js';
+import { findById, store } from '../store/memory.js';
 
 export async function protect(req, res, next) {
   try {
@@ -11,7 +11,7 @@ export async function protect(req, res, next) {
     }
 
     const payload = verifyAccessToken(token);
-    const user = await User.findById(payload.sub);
+    const user = findById(store.users, payload.sub);
     if (!user) {
       return res.status(401).json({ message: 'Account no longer exists.' });
     }

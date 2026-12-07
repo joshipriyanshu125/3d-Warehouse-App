@@ -2,7 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { User } from '../models/User.js';
+import { createId, findById, store, toSafeUser } from '../store/memory.js';
 import { protect } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -78,28 +78,32 @@ router.post(
   asyncHandler(async (req, res) => {
     const { name, email, password, title } = req.body;
 
-    const exists = await User.findOne({ email });
+    const exists = store.users.some((item) => item.email === email);
     if (exists) {
       return res.status(409).json({ message: 'An account with that email already exists.' });
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
-
-    const user = await User.create({
+    const now = new Date();
+    const user = {
+      id: createId(),
       name,
       email,
       passwordHash,
       title: title || 'Warehouse Operator',
       role: 'operator',
       avatarColor: '#2563EB',
-      lastLoginAt: new Date(),
-    });
+      refreshTokenHash: undefined,
+      lastLoginAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
 
     const { accessToken, refreshToken } = issueSession(res, user);
     user.refreshTokenHash = hashToken(refreshToken);
-    await user.save();
+    store.users.push(user);
 
-    return res.status(201).json({ user: user.toSafeJSON(), accessToken });
+    return res.status(201).json({ user: toSafeUser(user), accessToken });
   })
 );
 
@@ -110,12 +114,12 @@ router.post(
   asyncHandler(async (req, res) => {
     const { email, password } = req.body;
 
-    const user = await User.findOne({ email }).select('+passwordHash');
+    const user = store.users.find((item) => item.email === email);
     if (!user) {
       return res.status(401).json({ message: 'Incorrect email or password.' });
     }
 
-    const valid = await user.comparePassword(password);
+    const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) {
       return res.status(401).json({ message: 'Incorrect email or password.' });
     }
@@ -123,9 +127,9 @@ router.post(
     const { accessToken, refreshToken } = issueSession(res, user);
     user.refreshTokenHash = hashToken(refreshToken);
     user.lastLoginAt = new Date();
-    await user.save();
+    user.updatedAt = new Date();
 
-    return res.json({ user: user.toSafeJSON(), accessToken });
+    return res.json({ user: toSafeUser(user), accessToken });
   })
 );
 
@@ -145,7 +149,7 @@ router.post(
       return res.status(401).json({ message: 'Refresh session expired.' });
     }
 
-    const user = await User.findById(payload.sub).select('+refreshTokenHash');
+    const user = findById(store.users, payload.sub);
     if (!user || !user.refreshTokenHash || user.refreshTokenHash !== hashToken(token)) {
       clearRefreshCookie(res);
       return res.status(401).json({ message: 'Refresh session is no longer valid.' });
@@ -153,9 +157,9 @@ router.post(
 
     const { accessToken, refreshToken } = issueSession(res, user);
     user.refreshTokenHash = hashToken(refreshToken);
-    await user.save();
+    user.updatedAt = new Date();
 
-    return res.json({ user: user.toSafeJSON(), accessToken });
+    return res.json({ user: toSafeUser(user), accessToken });
   })
 );
 
@@ -166,10 +170,10 @@ router.post(
     if (token) {
       try {
         const payload = verifyRefreshToken(token);
-        const user = await User.findById(payload.sub).select('+refreshTokenHash');
+        const user = findById(store.users, payload.sub);
         if (user && user.refreshTokenHash === hashToken(token)) {
           user.refreshTokenHash = undefined;
-          await user.save();
+          user.updatedAt = new Date();
         }
       } catch {
         // Expired or malformed refresh token — clearing the cookie is enough.
@@ -184,7 +188,7 @@ router.get(
   '/me',
   protect,
   asyncHandler(async (req, res) => {
-    res.json({ user: req.user.toSafeJSON() });
+    res.json({ user: toSafeUser(req.user) });
   })
 );
 
@@ -194,12 +198,12 @@ router.patch(
   authLimiter,
   validate(changePasswordSchema),
   asyncHandler(async (req, res) => {
-    const user = await User.findById(req.user._id).select('+passwordHash');
+    const user = findById(store.users, req.user.id);
     if (!user) {
       return res.status(404).json({ message: 'Account not found.' });
     }
 
-    const valid = await user.comparePassword(req.body.currentPassword);
+    const valid = await bcrypt.compare(req.body.currentPassword, user.passwordHash);
     if (!valid) {
       return res.status(400).json({ message: 'Your current password is incorrect.' });
     }
@@ -207,10 +211,10 @@ router.patch(
     user.passwordHash = await bcrypt.hash(req.body.newPassword, 12);
     const { accessToken, refreshToken } = issueSession(res, user);
     user.refreshTokenHash = hashToken(refreshToken);
-    await user.save();
+    user.updatedAt = new Date();
 
     return res.json({
-      user: user.toSafeJSON(),
+      user: toSafeUser(user),
       accessToken,
       message: 'Password updated and a fresh session was issued.',
     });
@@ -226,8 +230,8 @@ router.patch(
     for (const key of allowed) {
       if (req.body[key] !== undefined) req.user[key] = req.body[key];
     }
-    await req.user.save();
-    res.json({ user: req.user.toSafeJSON() });
+    req.user.updatedAt = new Date();
+    res.json({ user: toSafeUser(req.user) });
   })
 );
 

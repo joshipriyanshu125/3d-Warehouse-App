@@ -47,8 +47,5 @@ async function main() {
 main().catch((error) => {
   console.error('[api] Failed to start:', error);
   console.error(`[api] Startup error (${error?.name || 'Error'}): ${error?.message || String(error)}`);
-  if (error?.name === 'MongooseServerSelectionError') {
-    console.error('[api] Hint: Allow Render IPs (0.0.0.0/0) in MongoDB Atlas Network Access and verify MONGO_URI.');
-  }
   process.exit(1);
 });

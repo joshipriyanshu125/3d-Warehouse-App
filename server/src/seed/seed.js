@@ -1,13 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { User } from '../models/User.js';
-import { Site } from '../models/Site.js';
-import { Dock } from '../models/Dock.js';
-import { Truck } from '../models/Truck.js';
-import { Forklift } from '../models/Forklift.js';
-import { InventoryItem } from '../models/InventoryItem.js';
-import { Shipment } from '../models/Shipment.js';
-import { Activity } from '../models/Activity.js';
-import { Notification } from '../models/Notification.js';
+import { createId, resetStore, store } from '../store/memory.js';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -658,94 +650,132 @@ function buildShipmentDoc(shipment, now) {
 }
 
 export async function seedDatabase({ force = false } = {}) {
-  const existingSites = await Site.countDocuments();
+  const existingSites = store.sites.length;
   if (existingSites > 0 && !force) {
     return { skipped: true, sites: existingSites };
   }
 
   if (force) {
-    await Promise.all([
-      Activity.deleteMany({}),
-      Notification.deleteMany({}),
-      Shipment.deleteMany({}),
-      Truck.deleteMany({}),
-      Forklift.deleteMany({}),
-      Dock.deleteMany({}),
-      InventoryItem.deleteMany({}),
-      Site.deleteMany({}),
-      User.deleteMany({}),
-    ]);
+    resetStore();
   }
 
   const now = new Date();
   const passwordHash = await bcrypt.hash('Demo1234!', 10);
   const adminHash = await bcrypt.hash('Admin123!', 10);
 
-  await User.create([
+  store.users.push(
     {
+      id: createId(),
       name: 'Maya Chen',
       email: 'admin@waretrack.demo',
       passwordHash: adminHash,
       role: 'admin',
       title: 'Platform Administrator',
       avatarColor: '#1D4ED8',
+      refreshTokenHash: undefined,
       lastLoginAt: now,
+      createdAt: now,
+      updatedAt: now,
     },
     {
+      id: createId(),
       name: 'Alex Chen',
       email: 'manager@waretrack.demo',
       passwordHash,
       role: 'manager',
       title: 'Operations Manager',
       avatarColor: '#0EA5E9',
+      refreshTokenHash: undefined,
       lastLoginAt: now,
+      createdAt: now,
+      updatedAt: now,
     },
     {
+      id: createId(),
       name: 'Sam Haddad',
       email: 'operator@waretrack.demo',
       passwordHash,
       role: 'operator',
       title: 'Forklift Operator',
       avatarColor: '#F59E0B',
+      refreshTokenHash: undefined,
       lastLoginAt: now,
-    },
-  ]);
+      createdAt: now,
+      updatedAt: now,
+    }
+  );
 
   const counts = { sites: 0, docks: 0, trucks: 0, forklifts: 0, inventory: 0, shipments: 0, activities: 0, notifications: 0 };
 
   for (const config of SITE_CONFIGS) {
-    const site = await Site.create(config.site);
+    const site = {
+      status: 'active',
+      timezone: 'America/Los_Angeles',
+      ...config.site,
+      id: createId(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.sites.push(site);
     counts.sites += 1;
 
-    const docks = await Dock.insertMany(
-      config.docks.map((dock) => ({ ...dock, siteId: site._id }))
-    );
+    const docks = config.docks.map((dock) => ({
+      id: createId(),
+      siteId: site.id,
+      code: dock.code,
+      label: dock.label,
+      status: dock.status || 'available',
+      truckId: null,
+      shipmentId: null,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    store.docks.push(...docks);
     counts.docks += docks.length;
     const dockByLabel = new Map(docks.map((dock) => [dock.label, dock]));
     const dockByCode = new Map(docks.map((dock) => [dock.code, dock]));
 
-    const inventory = await InventoryItem.insertMany(
-      buildInventory(config.site.usedPallets).map((item) => ({ ...item, siteId: site._id }))
-    );
+    const inventory = buildInventory(config.site.usedPallets).map((item) => ({
+      id: createId(),
+      siteId: site.id,
+      ...item,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    store.inventory.push(...inventory);
     counts.inventory += inventory.length;
 
-    const truckDocs = await Truck.insertMany(
-      config.trucks.map(({ dock, shipment, ...truck }) => ({
-        ...truck,
-        siteId: site._id,
-        dockId: dock ? dockByLabel.get(dock)?._id || null : null,
-      }))
-    );
+    const truckDocs = config.trucks.map(({ dock, shipment, ...truck }) => ({
+      carrierColor: '#2563EB',
+      progress: 0,
+      etaMinutes: 0,
+      driver: '',
+      origin: '',
+      destination: '',
+      plate: '',
+      trailer: '',
+      notes: '',
+      ...truck,
+      id: createId(),
+      siteId: site.id,
+      dockId: dock ? dockByLabel.get(dock)?.id || null : null,
+      shipmentId: null,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    store.trucks.push(...truckDocs);
     counts.trucks += truckDocs.length;
     const truckByCode = new Map(truckDocs.map((truck) => [truck.code, truck]));
 
-    const shipmentDocs = await Shipment.insertMany(
-      config.shipments.map(({ truck, ...shipment }) => ({
-        ...buildShipmentDoc(shipment, now),
-        siteId: site._id,
-        truckId: truck ? truckByCode.get(truck)?._id || null : null,
-      }))
-    );
+    const shipmentDocs = config.shipments.map(({ truck, ...shipment }) => ({
+      ...buildShipmentDoc(shipment, now),
+      id: createId(),
+      siteId: site.id,
+      truckId: truck ? truckByCode.get(truck)?.id || null : null,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    store.shipments.push(...shipmentDocs);
     counts.shipments += shipmentDocs.length;
     const shipmentByCode = new Map(shipmentDocs.map((shipment) => [shipment.code, shipment]));
 
@@ -754,63 +784,78 @@ export async function seedDatabase({ force = false } = {}) {
       const truck = truckByCode.get(def.code);
       const shipment = shipmentByCode.get(def.shipment);
       if (truck && shipment) {
-        truck.shipmentId = shipment._id;
-        await truck.save();
+        truck.shipmentId = shipment.id;
       }
     }
 
     for (const dock of docks) {
-      const truck = truckDocs.find((item) => item.dockId?.toString() === dock._id.toString());
+      const truck = truckDocs.find((item) => item.dockId === dock.id);
       if (truck) {
-        dock.truckId = truck._id;
+        dock.truckId = truck.id;
         dock.shipmentId = truck.shipmentId || null;
-        await dock.save();
       }
     }
 
-    const forklifts = await Forklift.insertMany(
-      config.forklifts.map(({ truck, dock, ...forklift }) => ({
-        ...forklift,
-        siteId: site._id,
-        assignedTruckId: truck ? truckByCode.get(truck)?._id || null : null,
-        dockId: dock ? dockByLabel.get(dock)?._id || null : null,
-      }))
-    );
+    const forklifts = config.forklifts.map(({ truck, dock, ...forklift }) => ({
+      operator: 'Unassigned',
+      status: 'idle',
+      battery: 100,
+      speed: 0,
+      movesToday: 0,
+      position: { x: 0, z: 0 },
+      ...forklift,
+      id: createId(),
+      siteId: site.id,
+      assignedTruckId: truck ? truckByCode.get(truck)?.id || null : null,
+      dockId: dock ? dockByLabel.get(dock)?.id || null : null,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    store.forklifts.push(...forklifts);
     counts.forklifts += forklifts.length;
 
-    const activities = config.activities.map((activity) => ({
-      siteId: site._id,
-      type: activity.type,
-      title: activity.title,
-      message: activity.message,
-      entityType: activity.entityType || null,
-      entityId: activity.entityCode
-        ? truckByCode.get(activity.entityCode)?._id?.toString() ||
-          shipmentByCode.get(activity.entityCode)?._id?.toString() ||
-          dockByCode.get(activity.entityCode)?._id?.toString() ||
-          dockByLabel.get(activity.entityCode)?._id?.toString() ||
-          null
-        : null,
-      createdAt: new Date(now.getTime() - activity.minutesAgo * MINUTE),
-      updatedAt: new Date(now.getTime() - activity.minutesAgo * MINUTE),
-    }));
+    const activities = config.activities.map((activity) => {
+      const createdAt = new Date(now.getTime() - activity.minutesAgo * MINUTE);
+      return {
+        id: createId(),
+        siteId: site.id,
+        type: activity.type || 'system',
+        title: activity.title,
+        message: activity.message || '',
+        entityType: activity.entityType || null,
+        entityId: activity.entityCode
+          ? truckByCode.get(activity.entityCode)?.id ||
+            shipmentByCode.get(activity.entityCode)?.id ||
+            dockByCode.get(activity.entityCode)?.id ||
+            dockByLabel.get(activity.entityCode)?.id ||
+            null
+          : null,
+        createdAt,
+        updatedAt: createdAt,
+      };
+    });
     if (activities.length) {
-      await Activity.insertMany(activities);
+      store.activities.push(...activities);
       counts.activities += activities.length;
     }
 
-    const notifications = config.notifications.map((notification) => ({
-      siteId: site._id,
-      type: notification.type,
-      title: notification.title,
-      message: notification.message,
-      read: !notification.unread,
-      link: notification.link || null,
-      createdAt: new Date(now.getTime() - notification.minutesAgo * MINUTE),
-      updatedAt: new Date(now.getTime() - notification.minutesAgo * MINUTE),
-    }));
+    const notifications = config.notifications.map((notification) => {
+      const createdAt = new Date(now.getTime() - notification.minutesAgo * MINUTE);
+      return {
+        id: createId(),
+        siteId: site.id,
+        userId: null,
+        type: notification.type || 'info',
+        title: notification.title,
+        message: notification.message || '',
+        read: !notification.unread,
+        link: notification.link || null,
+        createdAt,
+        updatedAt: createdAt,
+      };
+    });
     if (notifications.length) {
-      await Notification.insertMany(notifications);
+      store.notifications.push(...notifications);
       counts.notifications += notifications.length;
     }
   }

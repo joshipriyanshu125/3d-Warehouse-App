@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { Activity } from '../models/Activity.js';
+import { serializeRecord, store } from '../store/memory.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { protect } from '../middleware/auth.js';
 
@@ -11,11 +11,12 @@ router.get(
   asyncHandler(async (req, res) => {
     const { siteId } = req.query;
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
-    const filter = {};
-    if (siteId) filter.siteId = siteId;
+    const activity = store.activities
+      .filter((item) => !siteId || item.siteId === String(siteId))
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, limit);
 
-    const activity = await Activity.find(filter).sort({ createdAt: -1 }).limit(limit);
-    res.json({ activity: activity.map((item) => item.toJSON()) });
+    res.json({ activity: activity.map(serializeRecord) });
   })
 );
 

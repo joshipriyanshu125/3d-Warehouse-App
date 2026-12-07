@@ -1,11 +1,12 @@
 import { Router } from 'express';
-import { Site } from '../models/Site.js';
-import { Dock } from '../models/Dock.js';
-import { Truck } from '../models/Truck.js';
-import { Forklift } from '../models/Forklift.js';
-import { InventoryItem } from '../models/InventoryItem.js';
-import { Shipment } from '../models/Shipment.js';
-import { Activity } from '../models/Activity.js';
+import {
+  findById,
+  indexById,
+  serializeInventory,
+  serializeRecord,
+  serializeSite,
+  store,
+} from '../store/memory.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { protect } from '../middleware/auth.js';
 
@@ -24,7 +25,7 @@ const ACTIVE_TRUCK_STATUSES = ['on_site', 'docking', 'loading', 'unloading'];
 const INBOUND_STATUSES = ['en_route', 'delayed', 'scheduled'];
 
 function withCapacity(site, stockPallets) {
-  const data = site.toJSON();
+  const data = serializeSite(site);
   const used = stockPallets ?? data.usedPallets;
   return {
     ...data,
@@ -38,42 +39,37 @@ function withCapacity(site, stockPallets) {
 router.get(
   '/',
   asyncHandler(async (_req, res) => {
-    const sites = await Site.find().sort({ code: 1 });
+    const sites = [...store.sites].sort((a, b) => a.code.localeCompare(b.code));
 
-    const enriched = await Promise.all(
-      sites.map(async (site) => {
-        const [stockAgg, trucksOnSite, inboundTrucks, activeShipments, lowStock, dockCount, docksOccupied] =
-          await Promise.all([
-            InventoryItem.aggregate([
-              { $match: { siteId: site._id } },
-              { $group: { _id: null, pallets: { $sum: '$pallets' }, units: { $sum: '$quantity' } } },
-            ]),
-            Truck.countDocuments({ siteId: site._id, status: { $in: ACTIVE_TRUCK_STATUSES } }),
-            Truck.countDocuments({ siteId: site._id, type: 'inbound', status: { $in: INBOUND_STATUSES } }),
-            Shipment.countDocuments({ siteId: site._id, status: { $ne: 'delivered' } }),
-            InventoryItem.countDocuments({
-              siteId: site._id,
-              $expr: { $lte: ['$quantity', '$reorderPoint'] },
-            }),
-            Dock.countDocuments({ siteId: site._id }),
-            Dock.countDocuments({
-              siteId: site._id,
-              status: { $in: ['loading', 'unloading', 'reserved'] },
-            }),
-          ]);
+    const enriched = sites.map((site) => {
+      const siteInventory = store.inventory.filter((item) => item.siteId === site.id);
+      const siteTrucks = store.trucks.filter((item) => item.siteId === site.id);
+      const siteShipments = store.shipments.filter((item) => item.siteId === site.id);
+      const siteDocks = store.docks.filter((item) => item.siteId === site.id);
 
-        return {
-          ...withCapacity(site, stockAgg[0]?.pallets ?? site.usedPallets),
-          stockUnits: stockAgg[0]?.units ?? 0,
-          trucksOnSite,
-          inboundTrucks,
-          activeShipments,
-          lowStockCount: lowStock,
-          dockCount,
-          docksOccupied,
-        };
-      })
-    );
+      const pallets = siteInventory.reduce((sum, item) => sum + item.pallets, 0);
+      const stockUnits = siteInventory.reduce((sum, item) => sum + item.quantity, 0);
+      const lowStockCount = siteInventory.filter((item) => item.quantity <= item.reorderPoint).length;
+      const trucksOnSite = siteTrucks.filter((truck) => ACTIVE_TRUCK_STATUSES.includes(truck.status)).length;
+      const inboundTrucks = siteTrucks.filter(
+        (truck) => truck.type === 'inbound' && INBOUND_STATUSES.includes(truck.status)
+      ).length;
+      const activeShipments = siteShipments.filter((shipment) => shipment.status !== 'delivered').length;
+      const docksOccupied = siteDocks.filter((dock) =>
+        ['loading', 'unloading', 'reserved'].includes(dock.status)
+      ).length;
+
+      return {
+        ...withCapacity(site, siteInventory.length ? pallets : site.usedPallets),
+        stockUnits,
+        trucksOnSite,
+        inboundTrucks,
+        activeShipments,
+        lowStockCount,
+        dockCount: siteDocks.length,
+        docksOccupied,
+      };
+    });
 
     res.json({ sites: enriched });
   })
@@ -82,28 +78,32 @@ router.get(
 router.get(
   '/:id/overview',
   asyncHandler(async (req, res) => {
-    const site = await Site.findById(req.params.id);
+    const site = findById(store.sites, req.params.id);
     if (!site) return res.status(404).json({ message: 'Warehouse site not found.' });
 
-    const [docks, forklifts, trucks, shipments, inventory, activity] = await Promise.all([
-      Dock.find({ siteId: site._id })
-        .sort({ code: 1 })
-        .populate('truckId', 'code carrier status type progress')
-        .populate('shipmentId', 'code'),
-      Forklift.find({ siteId: site._id })
-        .sort({ code: 1 })
-        .populate('assignedTruckId', 'code carrier status')
-        .populate('dockId', 'code label'),
-      Truck.find({ siteId: site._id })
-        .sort({ createdAt: 1 })
-        .populate('dockId', 'code label')
-        .populate('shipmentId', 'code'),
-      Shipment.find({ siteId: site._id })
-        .sort({ createdAt: -1 })
-        .populate('truckId', 'code carrier'),
-      InventoryItem.find({ siteId: site._id }).sort({ category: 1, name: 1 }),
-      Activity.find({ siteId: site._id }).sort({ createdAt: -1 }).limit(8),
-    ]);
+    const docks = store.docks
+      .filter((item) => item.siteId === site.id)
+      .sort((a, b) => a.code.localeCompare(b.code));
+    const forklifts = store.forklifts
+      .filter((item) => item.siteId === site.id)
+      .sort((a, b) => a.code.localeCompare(b.code));
+    const trucks = store.trucks
+      .filter((item) => item.siteId === site.id)
+      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const shipments = store.shipments
+      .filter((item) => item.siteId === site.id)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const inventory = store.inventory
+      .filter((item) => item.siteId === site.id)
+      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+    const activity = store.activities
+      .filter((item) => item.siteId === site.id)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, 8);
+
+    const truckById = indexById(trucks);
+    const dockById = indexById(docks);
+    const shipmentById = indexById(shipments);
 
     const stockPallets = inventory.reduce((sum, item) => sum + item.pallets, 0);
     const stockUnits = inventory.reduce((sum, item) => sum + item.quantity, 0);
@@ -123,7 +123,11 @@ router.get(
 
     const categoryMap = new Map();
     for (const item of inventory) {
-      const current = categoryMap.get(item.category) || { name: item.category, pallets: 0, color: CATEGORY_COLORS[item.category] || '#64748B' };
+      const current = categoryMap.get(item.category) || {
+        name: item.category,
+        pallets: 0,
+        color: CATEGORY_COLORS[item.category] || '#64748B',
+      };
       current.pallets += item.pallets;
       categoryMap.set(item.category, current);
     }
@@ -171,92 +175,97 @@ router.get(
         otd: site.stats?.otdTrend || [],
         capacity: site.stats?.capacityTrend || [],
       },
-      docks: docks.map((dock) => ({
-        id: dock.id,
-        code: dock.code,
-        label: dock.label,
-        status: dock.status,
-        truck: dock.truckId?.code
-          ? {
-              id: dock.truckId.id,
-              code: dock.truckId.code,
-              carrier: dock.truckId.carrier,
-              status: dock.truckId.status,
-              type: dock.truckId.type,
-              progress: dock.truckId.progress,
-            }
-          : null,
-        shipment: dock.shipmentId?.code
-          ? { id: dock.shipmentId.id, code: dock.shipmentId.code }
-          : null,
-      })),
-      forklifts: forklifts.map((forklift) => ({
-        id: forklift.id,
-        code: forklift.code,
-        name: forklift.name,
-        operator: forklift.operator,
-        status: forklift.status,
-        battery: Math.round(forklift.battery),
-        speed: forklift.speed,
-        movesToday: forklift.movesToday,
-        position: forklift.position,
-        dock: forklift.dockId?.code
-          ? { id: forklift.dockId.id, code: forklift.dockId.code, label: forklift.dockId.label }
-          : null,
-        assignedTruck: forklift.assignedTruckId?.code
-          ? {
-              id: forklift.assignedTruckId.id,
-              code: forklift.assignedTruckId.code,
-              carrier: forklift.assignedTruckId.carrier,
-              status: forklift.assignedTruckId.status,
-            }
-          : null,
-      })),
-      trucks: trucks.map((truck) => ({
-        id: truck.id,
-        code: truck.code,
-        carrier: truck.carrier,
-        carrierColor: truck.carrierColor,
-        type: truck.type,
-        status: truck.status,
-        progress: truck.progress,
-        etaMinutes: truck.etaMinutes,
-        driver: truck.driver,
-        origin: truck.origin,
-        destination: truck.destination,
-        plate: truck.plate,
-        trailer: truck.trailer,
-        notes: truck.notes,
-        dock: truck.dockId?.code
-          ? { id: truck.dockId.id, code: truck.dockId.code, label: truck.dockId.label }
-          : null,
-        shipment: truck.shipmentId?.code
-          ? { id: truck.shipmentId.id, code: truck.shipmentId.code }
-          : null,
-      })),
-      shipments: sortedShipments.map((shipment) => ({
-        id: shipment.id,
-        code: shipment.code,
-        customer: shipment.customer,
-        origin: shipment.origin,
-        destination: shipment.destination,
-        carrier: shipment.carrier,
-        status: shipment.status,
-        progress: shipment.progress,
-        priority: shipment.priority,
-        value: shipment.value,
-        eta: shipment.eta,
-        deliveredAt: shipment.deliveredAt,
-        onTime: shipment.onTime,
-        stages: shipment.stages,
-        lines: shipment.lines,
-        truck: shipment.truckId?.code
-          ? { id: shipment.truckId.id, code: shipment.truckId.code, carrier: shipment.truckId.carrier }
-          : null,
-      })),
-      inventory: inventory.map((item) => item.toJSON()),
+      docks: docks.map((dock) => {
+        const truck = dock.truckId ? truckById.get(dock.truckId) : null;
+        const shipment = dock.shipmentId ? shipmentById.get(dock.shipmentId) : null;
+        return {
+          id: dock.id,
+          code: dock.code,
+          label: dock.label,
+          status: dock.status,
+          truck: truck
+            ? {
+                id: truck.id,
+                code: truck.code,
+                carrier: truck.carrier,
+                status: truck.status,
+                type: truck.type,
+                progress: truck.progress,
+              }
+            : null,
+          shipment: shipment ? { id: shipment.id, code: shipment.code } : null,
+        };
+      }),
+      forklifts: forklifts.map((forklift) => {
+        const dock = forklift.dockId ? dockById.get(forklift.dockId) : null;
+        const assignedTruck = forklift.assignedTruckId ? truckById.get(forklift.assignedTruckId) : null;
+        return {
+          id: forklift.id,
+          code: forklift.code,
+          name: forklift.name,
+          operator: forklift.operator,
+          status: forklift.status,
+          battery: Math.round(forklift.battery),
+          speed: forklift.speed,
+          movesToday: forklift.movesToday,
+          position: forklift.position,
+          dock: dock ? { id: dock.id, code: dock.code, label: dock.label } : null,
+          assignedTruck: assignedTruck
+            ? {
+                id: assignedTruck.id,
+                code: assignedTruck.code,
+                carrier: assignedTruck.carrier,
+                status: assignedTruck.status,
+              }
+            : null,
+        };
+      }),
+      trucks: trucks.map((truck) => {
+        const dock = truck.dockId ? dockById.get(truck.dockId) : null;
+        const shipment = truck.shipmentId ? shipmentById.get(truck.shipmentId) : null;
+        return {
+          id: truck.id,
+          code: truck.code,
+          carrier: truck.carrier,
+          carrierColor: truck.carrierColor,
+          type: truck.type,
+          status: truck.status,
+          progress: truck.progress,
+          etaMinutes: truck.etaMinutes,
+          driver: truck.driver,
+          origin: truck.origin,
+          destination: truck.destination,
+          plate: truck.plate,
+          trailer: truck.trailer,
+          notes: truck.notes,
+          dock: dock ? { id: dock.id, code: dock.code, label: dock.label } : null,
+          shipment: shipment ? { id: shipment.id, code: shipment.code } : null,
+        };
+      }),
+      shipments: sortedShipments.map((shipment) => {
+        const truck = shipment.truckId ? truckById.get(shipment.truckId) : null;
+        return {
+          id: shipment.id,
+          code: shipment.code,
+          customer: shipment.customer,
+          origin: shipment.origin,
+          destination: shipment.destination,
+          carrier: shipment.carrier,
+          status: shipment.status,
+          progress: shipment.progress,
+          priority: shipment.priority,
+          value: shipment.value,
+          eta: shipment.eta,
+          deliveredAt: shipment.deliveredAt,
+          onTime: shipment.onTime,
+          stages: shipment.stages,
+          lines: shipment.lines,
+          truck: truck ? { id: truck.id, code: truck.code, carrier: truck.carrier } : null,
+        };
+      }),
+      inventory: inventory.map(serializeInventory),
       categories,
-      activity: activity.map((item) => item.toJSON()),
+      activity: activity.map(serializeRecord),
       meta: {
         generatedAt: new Date().toISOString(),
       },
@@ -267,9 +276,9 @@ router.get(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const site = await Site.findById(req.params.id);
+    const site = findById(store.sites, req.params.id);
     if (!site) return res.status(404).json({ message: 'Warehouse site not found.' });
-    res.json({ site: site.toJSON() });
+    res.json({ site: serializeSite(site) });
   })
 );
 
