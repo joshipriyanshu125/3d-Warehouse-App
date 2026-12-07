@@ -83,11 +83,7 @@ export function DashboardPage() {
   useEffect(() => {
     if (lastSite.current === siteId) return;
     lastSite.current = siteId;
-    if (siteId && isDesktop) {
-      setSelection({ kind: 'warehouse', id: siteId });
-    } else {
-      setSelection(null);
-    }
+    setSelection(null);
   }, [siteId, isDesktop, setSelection]);
 
   useEffect(() => {
@@ -106,7 +102,7 @@ export function DashboardPage() {
     if (pendingFocus) return;
     autoSelectedSite.current = overview.site.id;
     if (!isValidSelection(selection, overview)) {
-      setSelection({ kind: 'warehouse', id: overview.site.id });
+      setSelection(null);
     }
   }, [overview, siteId, isDesktop, selection, pendingFocus, setSelection]);
 
@@ -273,7 +269,7 @@ export function DashboardPage() {
 
             <aside className="pointer-events-auto ml-auto flex shrink-0 items-start gap-2.5">
               <SceneToolbar vertical onToggleFocus={() => setFocusMode(true)} />
-              {inspectorOpen ? (
+              {selection && inspectorOpen ? (
                 <InspectorPanel overview={overview} className="w-[348px] animate-fade-up" />
               ) : (
                 <button
@@ -297,13 +293,10 @@ export function DashboardPage() {
 
           <div className="flex-1" />
 
-          {/* Bottom row: Shipment Tracking on left, Operations panel on right */}
+          {/* Keep the yard unobstructed; operational details open when an object is selected. */}
           <div className="flex items-end gap-4">
-            <div className="pointer-events-auto w-full min-w-0 flex-1 max-w-[min(820px,56vw)] animate-fade-up">
+            <div className="pointer-events-auto w-full min-w-0 max-w-[min(820px,60vw)] animate-fade-up">
               <ShipmentPanel overview={overview} />
-            </div>
-            <div className="pointer-events-auto ml-auto w-[clamp(340px,31vw,430px)] shrink-0 animate-fade-up">
-              <OpsPanel overview={overview} />
             </div>
           </div>
         </div>

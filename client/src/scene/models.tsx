@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { Edges, Html, Outlines, RoundedBox, useCursor } from '@react-three/drei';
+import { Edges, Html, Instance, Instances, Outlines, RoundedBox, useCursor } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Dock, DockStatus, Forklift, Site, Truck } from '@/types';
 import { DOCKED_TRUCK_Z, isGateOpen, notifyGateActivity, setLivePosition, type YardLayout } from './layout';
@@ -95,18 +95,68 @@ function Beacon({
 }
 
 function Wheel({ position }: { position: [number, number, number] }) {
+  const side = position[0] < 0 ? -1 : 1;
+
   return (
-    <group position={position} rotation={[0, 0, Math.PI / 2]}>
+    <group position={position} rotation={[0, 0, side * Math.PI / 2]}>
       <mesh castShadow>
-        <cylinderGeometry args={[0.5, 0.5, 0.3, 18]} />
-        <meshStandardMaterial color={TIRE} roughness={0.9} />
+        <cylinderGeometry args={[0.52, 0.52, 0.3, 48]} />
+        <meshStandardMaterial color="#111315" roughness={0.94} />
       </mesh>
-      <mesh position={[0, 0.16, 0]}>
-        <cylinderGeometry args={[0.26, 0.26, 0.02, 16]} />
-        <meshStandardMaterial color="#cbd5e1" metalness={0.5} roughness={0.35} />
+      <mesh position={[0, -side * 0.107, 0]} rotation-x={Math.PI / 2}>
+        <torusGeometry args={[0.34, 0.045, 10, 40]} />
+        <meshStandardMaterial color="#080a0b" roughness={0.9} />
       </mesh>
+      <mesh position={[0, -side * 0.128, 0]}>
+        <cylinderGeometry args={[0.28, 0.28, 0.025, 36]} />
+        <meshStandardMaterial color="#aebbc5" metalness={0.72} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, -side * 0.147, 0]}>
+        <cylinderGeometry args={[0.14, 0.14, 0.035, 24]} />
+        <meshStandardMaterial color="#647584" metalness={0.68} roughness={0.34} />
+      </mesh>
+      {Array.from({ length: 8 }, (_, index) => {
+        const angle = (index / 8) * Math.PI * 2;
+        return (
+          <mesh
+            key={index}
+            position={[Math.cos(angle) * 0.215, -side * 0.159, Math.sin(angle) * 0.215]}
+          >
+            <cylinderGeometry args={[0.025, 0.025, 0.024, 8]} />
+            <meshStandardMaterial color="#e2e8ed" metalness={0.76} roughness={0.28} />
+          </mesh>
+        );
+      })}
     </group>
   );
+}
+
+function createTrailerDecal(carrier: string, code: string, accent: string) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 768;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+
+  context.fillStyle = '#f8fafc';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = accent;
+  context.fillRect(0, 0, 24, canvas.height);
+  context.fillRect(24, 218, canvas.width - 24, 38);
+  context.fillStyle = '#ffffff';
+  context.font = '700 27px Arial, sans-serif';
+  context.fillText('FREIGHT  ·  ' + code, 54, 244, 660);
+  context.fillStyle = '#20384b';
+  context.font = '700 68px Arial, sans-serif';
+  context.fillText(carrier.toUpperCase(), 54, 145, 660);
+  context.fillStyle = accent;
+  context.fillRect(54, 167, Math.min(220, Math.max(110, carrier.length * 16)), 8);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -147,6 +197,10 @@ export function TruckModel({
 }: TruckModelProps) {
   const accent = truck.carrierColor || '#2563eb';
   const active = truck.status === 'loading' || truck.status === 'unloading' || truck.status === 'docking';
+  const decalTexture = useMemo(
+    () => createTrailerDecal(truck.carrier, truck.code, accent),
+    [truck.carrier, truck.code, accent]
+  );
   const { hovered, handlers } = useInteractive(onSelect);
   const groupRef = useRef<THREE.Group>(null);
   const initialized = useRef(false);
@@ -241,23 +295,56 @@ export function TruckModel({
       {selected ? <SelectionRing position={[0, 0.05, 1.35]} radius={3.5} color="#2563eb" /> : null}
 
       {/* Trailer body */}
-      <mesh position={[0, 1.78, 0]} castShadow receiveShadow>
-        <boxGeometry args={[2.42, 2.55, 5.85]} />
+      <RoundedBox
+        args={[2.42, 2.55, 5.85]}
+        radius={0.075}
+        smoothness={4}
+        position={[0, 1.78, 0]}
+        castShadow
+        receiveShadow
+      >
         <meshStandardMaterial
           color={hovered ? '#ffffff' : '#f6f9fc'}
-          roughness={0.48}
-          metalness={0.12}
+          roughness={0.72}
+          metalness={0.06}
         >
           {selected ? <Outlines thickness={0.05} color="#2563eb" screenspace={false} /> : null}
         </meshStandardMaterial>
-        <Edges color="#b4c4d4" threshold={20} />
-      </mesh>
+        <Edges color="#aebdc8" threshold={24} />
+      </RoundedBox>
 
-      {/* Carrier side stripe & branding bar */}
+      {/* Corrugated aluminum trailer panels */}
+      <Instances range={32}>
+        <boxGeometry args={[0.025, 1, 0.035]} />
+        <meshStandardMaterial color="#d9e1e7" roughness={0.8} />
+        {Array.from({ length: 16 }, (_, index) =>
+          [-1, 1].map((side) => (
+            <Instance
+              key={`${side}-${index}`}
+              position={[side * 1.218, 1.78, -2.55 + index * 0.34]}
+              scale={[1, 2.23, 1]}
+            />
+          ))
+        )}
+      </Instances>
+
+      {/* Carrier side stripe and printed trailer livery */}
       <mesh position={[0, 0.78, 0]} castShadow>
         <boxGeometry args={[2.46, 0.34, 5.88]} />
         <meshStandardMaterial color={accent} roughness={0.5} />
       </mesh>
+      {decalTexture
+        ? [-1, 1].map((side) => (
+            <mesh
+              key={`decal-${side}`}
+              position={[side * 1.232, 1.83, 0.18]}
+              rotation-y={side * (Math.PI / 2)}
+            >
+              <planeGeometry args={[3.1, 1.03]} />
+              <meshStandardMaterial map={decalTexture} roughness={0.8} metalness={0.02} />
+            </mesh>
+          ))
+        : null}
       {[-1.225, 1.225].map((x) => (
         <mesh key={x} position={[x, 1.92, 0.25]}>
           <boxGeometry args={[0.02, 0.56, 2.6]} />
@@ -293,67 +380,187 @@ export function TruckModel({
         <meshStandardMaterial color="#334155" metalness={0.35} roughness={0.5} />
       </mesh>
 
-      {/* Chassis */}
+      {/* Chassis rails and landing legs */}
       <mesh position={[0, 0.42, 0.3]} castShadow>
         <boxGeometry args={[2.2, 0.3, 6.5]} />
         <meshStandardMaterial color="#243447" roughness={0.65} />
       </mesh>
+      {[-0.9, 0.9].map((x) => (
+        <mesh key={`rail-${x}`} position={[x, 0.56, 0.15]} castShadow>
+          <boxGeometry args={[0.12, 0.2, 6.25]} />
+          <meshStandardMaterial color="#40515f" metalness={0.42} roughness={0.48} />
+        </mesh>
+      ))}
+      {[-0.72, 0.72].map((x) => (
+        <group key={`landing-leg-${x}`} position={[x, 0.32, 2.12]}>
+          <mesh castShadow>
+            <boxGeometry args={[0.08, 0.63, 0.1]} />
+            <meshStandardMaterial color="#687782" metalness={0.55} roughness={0.42} />
+          </mesh>
+          <mesh position={[0, -0.28, 0.08]}>
+            <boxGeometry args={[0.28, 0.08, 0.24]} />
+            <meshStandardMaterial color="#85929a" metalness={0.48} roughness={0.5} />
+          </mesh>
+        </group>
+      ))}
 
       {/* Cab */}
-      <mesh position={[0, 1.72, 3.62]} castShadow receiveShadow>
-        <boxGeometry args={[2.28, 2.1, 2.45]} />
-        <meshStandardMaterial color={accent} roughness={0.4} metalness={0.16} />
-        <Edges color="#9fb6d4" threshold={20} />
-      </mesh>
-      <mesh position={[0, 1.64, 4.87]}>
-        <boxGeometry args={[2.02, 1.02, 0.04]} />
-        <meshStandardMaterial color={GLASS} roughness={0.18} metalness={0.55} />
+      <RoundedBox
+        args={[2.28, 2.1, 2.45]}
+        radius={0.17}
+        smoothness={5}
+        position={[0, 1.72, 3.62]}
+        castShadow
+        receiveShadow
+      >
+        <meshStandardMaterial color="#f1f5f7" roughness={0.46} metalness={0.08} />
+        <Edges color="#6f8798" threshold={28} />
+      </RoundedBox>
+      <mesh position={[0, 2.02, 4.88]} rotation-x={-0.12}>
+        <boxGeometry args={[1.86, 0.82, 0.045]} />
+        <meshStandardMaterial color="#173548" roughness={0.18} metalness={0.42} />
       </mesh>
       {[-1.155, 1.155].map((x) => (
-        <mesh key={x} position={[x, 1.95, 3.78]}>
-          <boxGeometry args={[0.04, 0.74, 1.15]} />
-          <meshStandardMaterial color={GLASS} roughness={0.22} metalness={0.5} />
-        </mesh>
+        <group key={x}>
+          <mesh position={[x, 1.95, 3.78]}>
+            <boxGeometry args={[0.04, 0.76, 1.12]} />
+            <meshStandardMaterial color="#193448" roughness={0.22} metalness={0.38} />
+          </mesh>
+          <mesh position={[x * 1.012, 1.96, 3.78]}>
+            <boxGeometry args={[0.025, 0.61, 0.94]} />
+            <meshStandardMaterial color="#29495a" roughness={0.2} metalness={0.35} />
+          </mesh>
+          <mesh position={[x * 1.022, 1.16, 3.42]}>
+            <boxGeometry args={[0.035, 0.13, 0.82]} />
+            <meshStandardMaterial color={accent} roughness={0.55} metalness={0.05} />
+          </mesh>
+          <mesh position={[x * 1.02, 1.38, 3.58]}>
+            <boxGeometry args={[0.035, 0.055, 0.22]} />
+            <meshStandardMaterial color="#d9e1e5" metalness={0.65} roughness={0.3} />
+          </mesh>
+          <mesh position={[x * 1.02, 2.12, 4.43]}>
+            <boxGeometry args={[0.07, 0.06, 0.48]} />
+            <meshStandardMaterial color="#374955" metalness={0.55} roughness={0.42} />
+          </mesh>
+          <RoundedBox
+            args={[0.14, 0.28, 0.36]}
+            radius={0.035}
+            smoothness={3}
+            position={[x * 1.1, 2.18, 4.56]}
+            castShadow
+          >
+            <meshStandardMaterial color="#263944" roughness={0.42} metalness={0.35} />
+          </RoundedBox>
+        </group>
       ))}
 
-      {/* Cab roof fairing */}
-      <mesh position={[0, 2.98, 3.2]} castShadow>
-        <boxGeometry args={[2.14, 0.44, 2.4]} />
-        <meshStandardMaterial color={accent} roughness={0.42} />
+      {/* Cab roof and carrier color accents */}
+      <RoundedBox args={[2.14, 0.24, 2.32]} radius={0.1} smoothness={4} position={[0, 2.84, 3.62]} castShadow>
+        <meshStandardMaterial color="#f4f7f9" roughness={0.48} metalness={0.08} />
+      </RoundedBox>
+      <mesh position={[0, 2.73, 3.18]}>
+        <boxGeometry args={[2.04, 0.055, 1.1]} />
+        <meshStandardMaterial color={accent} roughness={0.5} />
       </mesh>
-      <mesh position={[0, 2.98, 4.42]} rotation-x={-0.22} castShadow>
-        <boxGeometry args={[2.12, 0.4, 0.45]} />
-        <meshStandardMaterial color={accent} roughness={0.42} />
-      </mesh>
+      <RoundedBox args={[1.9, 0.12, 0.18]} radius={0.035} smoothness={3} position={[0, 2.47, 4.78]}>
+        <meshStandardMaterial color="#d9e1e5" roughness={0.5} metalness={0.18} />
+      </RoundedBox>
 
-      {/* Grille, bumper, headlights */}
-      <mesh position={[0, 0.9, 4.88]}>
-        <boxGeometry args={[1.65, 0.6, 0.06]} />
-        <meshStandardMaterial color="#1f3447" roughness={0.5} metalness={0.35} />
-      </mesh>
-      <mesh position={[0, 0.36, 4.98]} castShadow>
-        <boxGeometry args={[2.36, 0.36, 0.22]} />
-        <meshStandardMaterial color="#36506a" roughness={0.5} />
-      </mesh>
+      {/* Front grille, bumper, lights and plate */}
+      <RoundedBox
+        args={[1.58, 0.66, 0.07]}
+        radius={0.08}
+        smoothness={4}
+        position={[0, 0.9, 4.88]}
+      >
+        <meshStandardMaterial color="#172630" roughness={0.48} metalness={0.38} />
+      </RoundedBox>
+      {Array.from({ length: 8 }, (_, index) => (
+        <mesh key={`grille-${index}`} position={[-0.63 + index * 0.18, 0.9, 4.927]}>
+          <boxGeometry args={[0.035, 0.53, 0.018]} />
+          <meshStandardMaterial color="#6d7e87" metalness={0.62} roughness={0.34} />
+        </mesh>
+      ))}
+      <RoundedBox
+        args={[2.36, 0.38, 0.24]}
+        radius={0.09}
+        smoothness={4}
+        position={[0, 0.36, 4.98]}
+        castShadow
+      >
+        <meshStandardMaterial color="#53636d" roughness={0.55} metalness={0.3} />
+      </RoundedBox>
       {[-0.8, 0.8].map((x) => (
-        <mesh key={x} position={[x, 0.88, 4.95]}>
-          <boxGeometry args={[0.38, 0.24, 0.05]} />
-          <meshStandardMaterial
-            color="#f8e7a3"
-            emissive="#f6d365"
-            emissiveIntensity={active ? 1.2 : 0.7}
-            toneMapped={false}
-          />
-        </mesh>
+        <group key={x}>
+          <RoundedBox
+            args={[0.43, 0.3, 0.075]}
+            radius={0.06}
+            smoothness={4}
+            position={[x, 1.13, 4.94]}
+          >
+            <meshStandardMaterial color="#e2eaf0" roughness={0.25} metalness={0.08} />
+          </RoundedBox>
+          <RoundedBox
+            args={[0.31, 0.18, 0.035]}
+            radius={0.045}
+            smoothness={4}
+            position={[x, 1.13, 4.99]}
+          >
+            <meshStandardMaterial
+              color="#fff4ca"
+              emissive="#f6d365"
+              emissiveIntensity={active ? 0.9 : 0.35}
+              toneMapped={false}
+            />
+          </RoundedBox>
+          <mesh position={[x * 1.43, 1.12, 4.97]}>
+            <boxGeometry args={[0.12, 0.16, 0.045]} />
+            <meshStandardMaterial color="#f28c48" emissive="#e57635" emissiveIntensity={0.26} />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, 0.56, 5.108]}>
+        <boxGeometry args={[0.48, 0.12, 0.025]} />
+        <meshStandardMaterial color="#e8edf0" metalness={0.35} roughness={0.35} />
+      </mesh>
+
+      {/* Multi-axle tractor and trailer running gear */}
+      {[
+        // Steer axle: single tires sit just outside the cab's wheel arches.
+        [-1.5, 0.52, 3.92], [1.5, 0.52, 3.92],
+        // Tractor tandem and trailer tandem: paired dual tires on both sides.
+        ...[2.08, 1.18, -1.95, -2.5].flatMap((z) => [
+          [-1.22, 0.52, z] as [number, number, number],
+          [1.22, 0.52, z] as [number, number, number],
+          [-1.49, 0.52, z] as [number, number, number],
+          [1.49, 0.52, z] as [number, number, number],
+        ]),
+      ].map(([x, y, z], index) => (
+        <Wheel key={`wheel-${index}`} position={[x, y, z]} />
       ))}
 
-      {/* Wheels */}
-      <Wheel position={[-1.13, 0.5, 3.9]} />
-      <Wheel position={[1.13, 0.5, 3.9]} />
-      <Wheel position={[-1.13, 0.5, -1.6]} />
-      <Wheel position={[1.13, 0.5, -1.6]} />
-      <Wheel position={[-1.13, 0.5, -0.3]} />
-      <Wheel position={[1.13, 0.5, -0.3]} />
+      {/* Side reflectors and rear lighting */}
+      {[-1, 1].map((side) => (
+        <group key={`reflectors-${side}`}>
+          {[-2.55, -1.15, 0.4, 1.75].map((z) => (
+            <mesh key={z} position={[side * 1.235, 0.58, z]}>
+              <boxGeometry args={[0.035, 0.11, 0.22]} />
+              <meshStandardMaterial color={z < -2 ? '#ef4444' : '#f59e0b'} emissive={z < -2 ? '#b91c1c' : '#c2410c'} emissiveIntensity={0.18} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+      {[-0.83, 0.83].map((x) => (
+        <RoundedBox
+          key={`tail-lamp-${x}`}
+          args={[0.28, 0.42, 0.07]}
+          radius={0.04}
+          smoothness={3}
+          position={[x, 0.65, -3.006]}
+        >
+          <meshStandardMaterial color="#bb2d37" emissive="#e11d48" emissiveIntensity={0.3} />
+        </RoundedBox>
+      ))}
 
       {truck.status === 'delayed' ? (
         <Beacon color="#ef4444" position={[0, 3.48, 3.6]} size={0.12} />
@@ -489,29 +696,45 @@ export function ForkliftModel({
       {selected ? <SelectionRing position={[0, 0.04, 0]} radius={1.2} color="#2563eb" /> : null}
 
       {/* Wheels */}
-      {[
-        [-0.48, 0.27, 0.5],
-        [0.48, 0.27, 0.5],
-        [-0.48, 0.24, -0.52],
-        [0.48, 0.24, -0.52],
+      {[ 
+        [-0.54, 0.29, 0.5],
+        [0.54, 0.29, 0.5],
+        [-0.54, 0.29, -0.52],
+        [0.54, 0.29, -0.52],
       ].map(([x, y, z], idx) => (
-        <mesh key={idx} position={[x, y, z]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.24, 0.24, 0.18, 14]} />
-          <meshStandardMaterial color={TIRE} roughness={0.9} />
-        </mesh>
+        <group key={idx} position={[x, y, z]} rotation={[0, 0, Math.PI / 2]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.27, 0.27, 0.22, 32]} />
+            <meshStandardMaterial color={TIRE} roughness={0.88} />
+          </mesh>
+          <mesh position={[0, x < 0 ? 0.118 : -0.118, 0]}>
+            <cylinderGeometry args={[0.15, 0.15, 0.025, 24]} />
+            <meshStandardMaterial color="#aebbc5" metalness={0.72} roughness={0.3} />
+          </mesh>
+          <mesh position={[0, x < 0 ? 0.136 : -0.136, 0]}>
+            <cylinderGeometry args={[0.082, 0.082, 0.026, 20]} />
+            <meshStandardMaterial color="#526575" metalness={0.65} roughness={0.34} />
+          </mesh>
+        </group>
       ))}
 
       {/* Counterweight and body */}
-      <mesh position={[0, 0.68, 0.3]} castShadow>
-        <boxGeometry args={[1.02, 0.66, 1.28]} />
-        <meshStandardMaterial color={hovered ? '#ffd875' : '#f3b73e'} roughness={0.48} metalness={0.1}>
+      <RoundedBox args={[1.02, 0.66, 1.28]} radius={0.18} smoothness={5} position={[0, 0.68, 0.3]} castShadow receiveShadow>
+        <meshStandardMaterial color={hovered ? '#ffd875' : '#e9a92e'} roughness={0.48} metalness={0.14}>
           {selected ? <Outlines thickness={0.05} color="#2563eb" screenspace={false} /> : null}
         </meshStandardMaterial>
         <Edges color="#b98518" threshold={25} />
+      </RoundedBox>
+      <RoundedBox args={[0.94, 0.78, 0.36]} radius={0.12} smoothness={4} position={[0, 0.72, 0.98]} castShadow>
+        <meshStandardMaterial color="#d9931e" roughness={0.55} metalness={0.12} />
+      </RoundedBox>
+      <mesh position={[0, 0.47, 0.972]}>
+        <boxGeometry args={[0.54, 0.16, 0.026]} />
+        <meshStandardMaterial color="#202b34" roughness={0.65} />
       </mesh>
-      <mesh position={[0, 0.72, 0.98]} castShadow>
-        <boxGeometry args={[0.94, 0.78, 0.36]} />
-        <meshStandardMaterial color="#3b4a5a" roughness={0.65} />
+      <mesh position={[0, 0.49, 1.0]}>
+        <boxGeometry args={[0.32, 0.065, 0.018]} />
+        <meshStandardMaterial color="#dce4e8" metalness={0.55} roughness={0.36} />
       </mesh>
 
       {/* Operator seat & steering */}

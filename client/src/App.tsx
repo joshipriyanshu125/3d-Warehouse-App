@@ -15,6 +15,7 @@ import { SettingsPage } from '@/pages/SettingsPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { RegisterPage } from '@/pages/RegisterPage';
+import { NordFreightPage } from '@/pages/NordFreightPage';
 
 function BootSplash() {
   return (
@@ -47,10 +48,11 @@ function BootSplash() {
 function AuthBootstrap({ children }: { children: ReactNode }) {
   const status = useAuthStore((state) => state.status);
   const bootstrap = useAuthStore((state) => state.bootstrap);
+  const isLanding = useLocation().pathname === '/';
 
   useEffect(() => {
-    if (status === 'idle') void bootstrap();
-  }, [status, bootstrap]);
+    if (!isLanding && status === 'idle') void bootstrap();
+  }, [isLanding, status, bootstrap]);
 
   useEffect(() => {
     const handleExpired = () => {
@@ -66,7 +68,7 @@ function AuthBootstrap({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('waretrack:session-expired', handleExpired);
   }, []);
 
-  if (status === 'idle' || status === 'loading') return <BootSplash />;
+  if (!isLanding && (status === 'idle' || status === 'loading')) return <BootSplash />;
   return <>{children}</>;
 }
 
@@ -86,7 +88,7 @@ function PublicOnlyRoute() {
   const user = useAuthStore((state) => state.user);
   const status = useAuthStore((state) => state.status);
   const location = useLocation();
-  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/';
+  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/app';
 
   if (status === 'authenticated' && user) {
     return <Navigate to={from} replace />;
@@ -98,13 +100,14 @@ function PublicOnlyRoute() {
 function AppRoutes() {
   return (
     <Routes>
+      <Route path="/" element={<NordFreightPage />} />
       <Route element={<PublicOnlyRoute />}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
       </Route>
 
       <Route element={<ProtectedRoute />}>
-        <Route element={<AppShell />}>
+        <Route path="/app" element={<AppShell />}>
           <Route index element={<DashboardPage />} />
           <Route path="inventory" element={<InventoryPage />} />
           <Route path="shipments" element={<ShipmentsPage />} />
@@ -112,6 +115,11 @@ function AppRoutes() {
           <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Route>
+
+      <Route path="/inventory" element={<Navigate to="/app/inventory" replace />} />
+      <Route path="/shipments" element={<Navigate to="/app/shipments" replace />} />
+      <Route path="/sites" element={<Navigate to="/app/sites" replace />} />
+      <Route path="/settings" element={<Navigate to="/app/settings" replace />} />
 
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

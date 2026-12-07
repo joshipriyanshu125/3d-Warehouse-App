@@ -105,11 +105,14 @@ export function stagedPalletSlots(layout: YardLayout): Array<{
   scale: number;
 }> {
   return [
-    { pos: [layout.staging.x - 2.1, 0, layout.staging.z - 1.4], rotation: 0.08, variant: 0, scale: 0.9 },
-    { pos: [layout.staging.x + 1.3, 0, layout.staging.z - 1.9], rotation: -0.12, variant: 1, scale: 0.85 },
-    { pos: [layout.staging.x - 0.9, 0, layout.staging.z + 2.2], rotation: 0.16, variant: 2, scale: 0.8 },
-    { pos: [layout.staging.x + 2.3, 0, layout.staging.z + 2.4], rotation: -0.04, variant: 3, scale: 0.92 },
-    { pos: [-layout.buildingWidth / 2 - 1.3, 0, 6.9], rotation: 0.2, variant: 1, scale: 0.78 },
+    { pos: [layout.staging.x - 2.1, 0, layout.staging.z - 1.4], rotation: 0.08, variant: 0, scale: 1.05 },
+    { pos: [layout.staging.x + 1.3, 0, layout.staging.z - 1.9], rotation: -0.12, variant: 1, scale: 1.0 },
+    { pos: [layout.staging.x - 0.9, 0, layout.staging.z + 2.2], rotation: 0.16, variant: 2, scale: 0.98 },
+    { pos: [layout.staging.x + 2.3, 0, layout.staging.z + 2.4], rotation: -0.04, variant: 3, scale: 1.02 },
+    { pos: [-layout.buildingWidth / 2 - 1.3, 0, 6.9], rotation: 0.2, variant: 1, scale: 0.96 },
+    { pos: [layout.staging.x - 3.4, 0, layout.staging.z + 0.6], rotation: -0.08, variant: 2, scale: 0.94 },
+    { pos: [layout.staging.x + 0.6, 0, layout.staging.z + 4.3], rotation: 0.14, variant: 0, scale: 1.0 },
+    { pos: [-layout.buildingWidth / 2 - 4.2, 0, 5.1], rotation: -0.16, variant: 3, scale: 0.92 },
   ];
 }
 
